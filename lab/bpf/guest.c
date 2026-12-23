@@ -23,7 +23,6 @@ int diag_next(int fd);
 int diag_port(int remote);
 int diag_valid(void);
 uint64_t diag_cookie(void);
-uint64_t diag_acked(void);
 uint64_t diag_received(void);
 uint64_t unaccounted(uint64_t previous, uint64_t observed);
 
@@ -82,7 +81,6 @@ static struct sample snapshot(unsigned port) {
     while ((rc = diag_next(fd)) > 0) {
         if (diag_port(0) == (int)port && diag_valid()) {
             row.cookie = diag_cookie();
-            row.acked = diag_acked();
             row.received = diag_received();
         }
     }
@@ -147,6 +145,7 @@ static void exercise(struct ring_buffer *ring, int port, int with_snapshot) {
     for (int n = 0; n < 20 && seen < 2; n++)
         REQUIRE(ring_buffer__poll(ring, 100) >= 0);
     REQUIRE(seen == 2);
+    REQUIRE((result[0].port == port) != (result[1].port == port));
     for (int i = 0; i < seen; i++) {
         struct sample s = result[i];
         int server = s.port == port;
@@ -160,13 +159,16 @@ static void exercise(struct ring_buffer *ring, int port, int with_snapshot) {
         s.received -= 1;
         s.acked -= server ? 1 : 2;
         REQUIRE(s.acked == (server ? 2048 : 4096));
+        uint64_t previous = 0;
         if (with_snapshot && server) {
             REQUIRE(s.cookie == baseline.cookie);
             REQUIRE(baseline.received == 1024);
-            REQUIRE(unaccounted(baseline.received, s.received) == 3072);
-            REQUIRE(unaccounted(s.received, s.received) == 0);
+            previous = baseline.received;
         }
-        REQUIRE(s.received == (server ? 4096 : 2048));
+        uint64_t tail = unaccounted(previous, s.received);
+        REQUIRE(previous + tail == (server ? 4096 : 2048));
+        REQUIRE(unaccounted(s.received, s.received) == 0);
+        REQUIRE(unaccounted(s.received, previous) == 0);
     }
 }
 
@@ -201,6 +203,14 @@ int main(void) {
         return 2;
     setbuf(stdout, NULL);
     setup();
+    // Force CO-RE to resolve against an unavailable target, even on a BTF kernel.
+    struct bpf_object_open_opts opts = {
+        .sz = sizeof(opts), .btf_custom_path = "/missing-target.btf"};
+    struct trace_bpf *missing = trace_bpf__open_opts(&opts);
+    REQUIRE(missing != NULL);
+    REQUIRE(trace_bpf__load(missing) == -ENOENT);
+    trace_bpf__destroy(missing);
+    puts("missing target BTF detected");
     pid_t denied = fork();
     REQUIRE(denied >= 0);
     if (!denied) {

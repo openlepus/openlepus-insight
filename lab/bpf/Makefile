@@ -39,7 +39,7 @@ run: guest
 	$(RM) $(OUT)/root/*.ko
 	$(if $(MODULES),cp $(MODULES) $(OUT)/root/)
 	cd $(OUT)/root && find . | cpio -o -H newc > ../guest.cpio
-	timeout 90 $(QEMU) $(MACHINE) -m 512 -smp 2 -nodefaults -display none -serial stdio -nic none -no-reboot -kernel $(KERNEL) -initrd $(OUT)/guest.cpio -append "console=$(CONSOLE) quiet panic=1" > $(OUT)/serial.log
+	timeout 180 $(QEMU) $(MACHINE) -m 512 -smp 2 -nodefaults -display none -serial stdio -nic none -no-reboot -kernel $(KERNEL) -initrd $(OUT)/guest.cpio -append "console=$(CONSOLE) quiet panic=1" > $(OUT)/serial.log
 	cat $(OUT)/serial.log
 	grep -q '^INSIGHT_LAB_PASS' $(OUT)/serial.log
 

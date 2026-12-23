@@ -16,15 +16,20 @@ jobs:
       MOON_HOME: /opt/moon
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - name: Install build tools and extract a disposable guest kernel
+      - name: Install build tools and extract disposable guest kernels
         run: |
+          dpkg --add-architecture arm64
           apt-get update
-          apt-get install -y --no-install-recommends build-essential git ca-certificates curl nodejs clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios
+          apt-get install -y --no-install-recommends build-essential git ca-certificates curl nodejs clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
           cd /tmp
           apt-get download linux-image-cloud-amd64
           kernel=$(dpkg-deb -f linux-image-cloud-amd64*.deb Depends | cut -d' ' -f1)
           apt-get download "$kernel"
           dpkg-deb -x "$kernel"_*.deb /tmp/kernel
+          apt-get download linux-image-cloud-arm64:arm64
+          arm_kernel=$(dpkg-deb -f linux-image-cloud-arm64*.deb Depends | cut -d' ' -f1)
+          apt-get download "$arm_kernel:arm64"
+          dpkg-deb -x "$arm_kernel"_*.deb /tmp/arm-kernel
       - uses: actions/checkout@v4
       - name: Prepare pinned MoonBit SDK
         run: |
@@ -51,3 +56,10 @@ jobs:
         run: |
           make -f lab/bpf/Makefile run KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
             MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
+      - name: Verify ARM64 TCP accounting in QEMU
+        run: |
+          make -f lab/bpf/Makefile run ARCH=arm64 CC=aarch64-linux-gnu-gcc \
+            GUEST_FLAGS="-idirafter /usr/include -L/usr/lib/aarch64-linux-gnu" \
+            QEMU=qemu-system-aarch64 MACHINE="-machine virt -cpu max" CONSOLE=ttyAMA0 \
+            KERNEL="$(echo /tmp/arm-kernel/boot/vmlinuz-*)" \
+            MODULES="/tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
