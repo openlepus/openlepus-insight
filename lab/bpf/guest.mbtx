@@ -1,0 +1,196 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/shell",
+}
+----
+
+///|
+using @shell {type Cmd}
+
+///|
+fn env(name : String, fallback : String) -> String {
+  @env.get_env_var(name).unwrap_or(fallback)
+}
+
+///|
+fn flags(name : String, fallback : String) -> Array[String] {
+  env(name, fallback)
+  .split(" ")
+  .filter(s => !s.is_empty())
+  .map(s => s.to_owned())
+  .collect()
+}
+
+///|
+async fn main {
+  let arch = env("ARCH", "x86")
+  guard arch == "x86" || arch == "arm64" else { fail("invalid ARCH") }
+  let out = ".local/bpf/" + arch
+  let root = out + "/root"
+  let home = env("MOON_HOME", env("HOME", "") + "/.moon")
+  let core = home + "/lib/core/_build/native/release/bundle"
+  Cmd("mkdir", ["-p", root]).run()
+  let triplet = Cmd("gcc", ["-dumpmachine"]).output()
+  triplet.check()
+  Cmd(
+    env("CLANG", "clang"),
+    [
+      "-target",
+      "bpf",
+      "-mcpu=v2",
+      "-D__TARGET_ARCH_" + arch,
+      "-O2",
+      "-g",
+      ..flags(
+        "BPF_FLAGS",
+        "-I/usr/include/" + triplet.stdout().trim().to_owned(),
+      ),
+      "-c",
+      "lab/bpf/trace.bpf.c",
+      "-o",
+      out + "/trace.bpf.o",
+    ],
+  ).run()
+  Cmd(
+    env("BPFTOOL", "bpftool"),
+    ["gen", "skeleton", out + "/trace.bpf.o"],
+    stdout=ToFile(out + "/trace.skel.h"),
+  ).run()
+  let moonc = home + "/bin/moonc"
+  Cmd(moonc, [
+    "build-package",
+    "lab/bpf/libbpf/binding.mbt",
+    "-pkg",
+    "libbpf",
+    "-target",
+    "native",
+    "-std-path",
+    core,
+    "-o",
+    out + "/libbpf.core",
+  ]).run()
+  Cmd(moonc, [
+    "build-package",
+    "lab/bpf/accounting.mbt",
+    "lab/bpf/guest.mbt",
+    "-i",
+    out + "/libbpf.mi:libbpf",
+    "-pkg",
+    "lab",
+    "-pkg-type",
+    "foreign_library",
+    "-target",
+    "native",
+    "-std-path",
+    core,
+    "-o",
+    out + "/lab.core",
+  ]).run()
+  Cmd(moonc, [
+    "link-core",
+    out + "/libbpf.core",
+    out + "/lab.core",
+    "-main",
+    "lab",
+    "-target",
+    "native",
+    "-o",
+    out + "/lab.c",
+  ]).run()
+  Cmd(
+    env("CC", "gcc"),
+    [
+      "-O2",
+      "-static",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-I" + out,
+      "-I" + home + "/include",
+      ..flags("GUEST_FLAGS", ""),
+      "lab/bpf/guest.c",
+      "lab/bpf/libbpf/stub.c",
+      "agent/linux.c",
+      out + "/lab.c",
+      "-Wl,--gc-sections",
+      "-lbpf",
+      "-lelf",
+      "-lz",
+      "-o",
+      out + "/init",
+    ],
+  ).run()
+  if @env.args()[1:] is ["build"] {
+    return
+  }
+  guard @env.args()[1:] is ["run"] && @env.get_env_var("KERNEL") is Some(kernel) else {
+    fail("set KERNEL and use run or specify build")
+  }
+  Cmd("cp", [out + "/init", root + "/"]).run()
+  Cmd("touch", [root + "/insight-lab"]).run()
+  let files = ["init", "insight-lab"]
+  for pattern in flags("MODULES", "") {
+    let paths = @shell.glob(pattern)
+    guard paths is [path] else { fail("expected one module for " + pattern) }
+    let name = path.split("/").last().unwrap().to_owned()
+    guard name == "inet_diag.ko" || name == "tcp_diag.ko" else { fail(name) }
+    Cmd("cp", [path, root + "/"]).run()
+    files.push(name)
+  }
+  Cmd(
+    "cpio",
+    ["-o", "-H", "newc"],
+    cwd=root,
+    stdin=Text(files.join("\n") + "\n"),
+    stdout=ToFile(out + "/guest.cpio"),
+  ).run()
+  let arm = arch == "arm64"
+  let console = env("CONSOLE", if arm { "ttyAMA0" } else { "ttyS0" })
+  let qemu = env(
+    "QEMU",
+    if arm {
+      "qemu-system-aarch64"
+    } else {
+      "qemu-system-x86_64"
+    },
+  )
+  let machine = flags(
+    "MACHINE",
+    if arm {
+      "-machine virt -cpu max"
+    } else {
+      "-machine q35 -cpu max"
+    },
+  )
+  let log = out + "/serial.log"
+  let status = Cmd(
+    qemu,
+    [
+      ..machine,
+      "-m",
+      "512",
+      "-smp",
+      "2",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-kernel",
+      kernel,
+      "-initrd",
+      out + "/guest.cpio",
+      "-append",
+      "console=" + console + " quiet panic=1",
+    ],
+    stdout=ToFile(log),
+  ).status(timeout_ms=180000)
+  Cmd("cat", [log]).run()
+  if status != 0 {
+    fail("guest failed")
+  }
+  Cmd("grep", ["-q", "^INSIGHT_LAB_PASS", log]).run()
+}

@@ -106,14 +106,6 @@ fn path(a : Point, b : Point) -> (String, Int32, Int32) {
 }
 
 ///|
-fn esc(s : String) -> String {
-  s
-  .replace_all(old="&", new="&amp;")
-  .replace_all(old="<", new="&lt;")
-  .replace_all(old=">", new="&gt;")
-  .replace_all(old="\"", new="&quot;")
-  .replace_all(old="'", new="&#39;")
-}
 
 ///|
 fn key(v : Vertex) -> String {

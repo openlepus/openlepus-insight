@@ -26,3 +26,17 @@ test "unstable identity cannot inherit a process name" {
   )
   assert_true(batch("a", 1UL, 5, [s], [r]).rows.is_empty())
 }
+
+///|
+test "proc comm boundaries, start ticks and vanished records" {
+  let stat = "42 (db) (x\n) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 999 20"
+  guard parse_stat(42, stat) is Some(owner) else { fail("stat") }
+  assert_true(owner.name == "db) (x?" && owner.start == 999UL)
+  assert_true(
+    parse_stat(41, stat) is None && parse_stat(42, "42 (gone) R") is None,
+  )
+  assert_true(socket_inode("socket:[789]") == Some(789UL))
+  assert_true(
+    socket_inode("socket:[789") is None && socket_inode("pipe:[789]") is None,
+  )
+}

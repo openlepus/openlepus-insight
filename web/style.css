@@ -1,6 +1,3 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenLepus Insight · TCP 实时观测</title>
-<style>
 .topology{padding:0;overflow:hidden}
 .topology h2{padding:16px 20px;margin:0;border-bottom:1px solid #e1e9ef}
 select,button{font:inherit;border:1px solid #cbd9e3;border-radius:7px;color:#264660;padding:7px 12px;background:white;cursor:pointer}
@@ -33,17 +30,3 @@ em{font-style:normal;color:#087765;font-variant-numeric:tabular-nums}
 .empty{color:#526777}
 @media(max-width:799px){.workspace{display:block}#inspect{border:0;border-top:1px solid #e1e9ef;max-height:320px;padding:15px}#diagram{min-height:185px;max-height:335px}.topology h2{padding:12px}select,button{min-height:40px}}
 *{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#142942;font:14px/1.6 system-ui,sans-serif}main,header>div{width:min(1200px,94%);margin:auto}header{background:white;border-bottom:1px solid #dde4eb}header>div,h2,.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{height:68px}strong{font-size:22px;letter-spacing:-1px}strong:before{content:'◎';color:#059781;margin-right:9px}small,#summary,#time{font-size:13px;color:#64758a}h1{font-size:24px;margin:26px 0 18px}h2{font-size:16px;margin:0 0 14px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}section,article{background:white;border:1px solid #dfe7ed;border-radius:12px;padding:18px 22px;margin-bottom:16px;min-width:0}b{display:block;font:600 clamp(20px,2.3vw,32px) system-ui;font-variant-numeric:tabular-nums;margin-top:4px}#traffic,.green{color:#018876}.orange{color:#c57628}svg.trend{display:block;width:100%;height:135px;background:repeating-linear-gradient(#e9eff4 0 1px,transparent 1px 33px)}polyline{fill:none;stroke-width:2.5;vector-effect:non-scaling-stroke}#agents,pre{font:13px/1.9 monospace;white-space:pre-wrap;overflow-wrap:anywhere}#agents{margin-top:12px;color:#516982}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{padding:10px 13px;border-bottom:1px solid #edf0f5}th{background:#f6f9fb;color:#567;font-size:12px}td:last-child{color:#037e69}.scroll{overflow:auto;max-height:450px}summary{cursor:pointer;font-weight:600}@media(max-width:720px){.cards{grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}article{margin:0;padding:12px}section{padding:14px}}
-</style>
-<header><div><strong>OpenLepus Insight</strong><span id="state">连接中…</span></div></header>
-<main><div class="head"><h1>TCP 实时观测</h1><span id="time">等待采集窗口</span></div>
-<div class="cards"><article><small>本秒去重流量</small><b id="traffic">—</b></article><article><small>原始收发合计</small><b id="raw">—</b></article><article><small>本秒上报节点</small><b id="nodes">—</b></article><article><small>双端匹配连接</small><b id="pairs">—</b></article></div>
-<section class="topology">
-<h2>网络拓扑 <select id="choose" aria-label="选择节点或链路"><option>等待数据</option></select></h2>
-<div class="workspace"><div id="diagram" tabindex="0"><p class="empty">正在连接…</p></div>
-<aside id="inspect" aria-label="拓扑详情"></aside></div>
-<div class="legend">线宽表示双向总流量　 ·　虚线为单侧观测　 ·　点击节点或连线查看详情</div>
-</section>
-<section><h2>最近 60 个窗口 <small><span class="green">━ 去重</span>　<span class="orange">┄ 原始</span></small></h2>
-<svg class="trend" viewBox="0 0 590 110" preserveAspectRatio="none"><polyline id="rawline" stroke="#db9549" stroke-dasharray="4 4"/><polyline id="line" stroke="#009783"/></svg><div id="agents"></div></section>
-<section><h2>进程通信 · 流量前 100 <small id="summary"></small></h2><div class="scroll"><table><thead><tr><th>A · 节点 / 进程 / 端口</th><th>B · 节点 / 进程 / 端口</th><th>A → B</th><th>B → A</th><th>状态</th></tr></thead><tbody id="rows"></tbody></table></div></section>
-<section><details><summary>监听端口与进程</summary><pre id="ports"></pre></details></section></main><script src="/web.js"></script></html>

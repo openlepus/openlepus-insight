@@ -1,6 +1,4 @@
 ///|
-
-///|
 extern "C" fn open_diag(v6 : Int32) -> Int32 = "diag_open"
 
 ///|
@@ -32,25 +30,3 @@ extern "C" fn addr(remote : Int32) -> Bytes = "diag_addr"
 
 ///|
 extern "C" fn port(remote : Int32) -> Int32 = "diag_port"
-
-///|
-extern "C" fn proc_begin() -> Int32 = "proc_begin"
-
-///|
-extern "C" fn proc_pid() -> Int32 = "proc_pid"
-
-///|
-extern "C" fn proc_open(pid : Int32) -> Int32 = "proc_open"
-
-///|
-extern "C" fn proc_socket() -> UInt64 = "proc_socket"
-
-///|
-extern "C" fn start_ticks() -> UInt64 = "proc_start"
-
-///|
-extern "C" fn comm() -> Bytes = "proc_name"
-
-///|
-
-///|

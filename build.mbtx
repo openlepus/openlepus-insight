@@ -1,0 +1,49 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/shell",
+}
+----
+
+///|
+using @shell {type Cmd}
+
+///|
+async fn build() -> Unit {
+  Cmd("moon", ["build", "--target", "native", "--release"]).run()
+  Cmd("moon", ["build", "web", "--target", "wasm-gc", "--release"]).run()
+  Cmd("mkdir", ["-p", "dist"]).run()
+  for name in ["agent", "server", "bench", "example"] {
+    let dest = if name == "agent" || name == "server" {
+      "openlepus-insight-" + name
+    } else {
+      name
+    }
+    Cmd("cp", [
+      "_build/native/release/build/\{name}/\{name}.exe",
+      "dist/" + dest,
+    ]).run()
+  }
+  Cmd("cp", [
+    "_build/wasm-gc/release/build/web/web.wasm", "web/bridge.js", "web/style.css",
+    "dist/",
+  ]).run()
+}
+
+///|
+async fn main {
+  match @env.args()[1:] {
+    ["build"] => build()
+    ["test"] =>
+      for task in ["check", "test"] {
+        Cmd("moon", [task, "--target", "native"]).run()
+        Cmd("moon", [task, "web", "--target", "wasm-gc"]).run()
+      }
+    ["lab"] => {
+      build()
+      Cmd("cc", ["-Wall", "-O2", "lab/verify.c", "-o", "dist/verify"]).run()
+      Cmd("unshare", ["-Ur", "./verify"], cwd="dist").run()
+    }
+    _ => fail("usage: moon run build.mbtx -- build|test|lab")
+  }
+}
