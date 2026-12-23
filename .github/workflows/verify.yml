@@ -1,0 +1,53 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 15
+    env:
+      MOON_HOME: /opt/moon
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install build tools and extract a disposable guest kernel
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates curl nodejs clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios
+          cd /tmp
+          apt-get download linux-image-cloud-amd64
+          kernel=$(dpkg-deb -f linux-image-cloud-amd64*.deb Depends | cut -d' ' -f1)
+          apt-get download "$kernel"
+          dpkg-deb -x "$kernel"_*.deb /tmp/kernel
+      - uses: actions/checkout@v4
+      - name: Prepare pinned MoonBit SDK
+        run: |
+          cd /tmp
+          curl --retry 3 -fsSL https://cli.moonbitlang.com/binaries/1.0.0-rc2%2Bca74ebe6d/moonbit-linux-x86_64.tar.gz -o sdk.tar.gz
+          curl --retry 3 -fsSL https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2Bca74ebe6d.tar.gz -o core.tar.gz
+          sha256sum -c <<'SUMS'
+          bfc70b6806cc3f4bee8a15ef5ead4b74f152982801168cee663de4cc77d2d4ca  sdk.tar.gz
+          34512ac4ba2847b4c372424dd068baf82a862a7c103bedac259f5b977cff8b64  core.tar.gz
+          SUMS
+          mkdir -p "$MOON_HOME"
+          tar xzf sdk.tar.gz -C "$MOON_HOME"
+          tar xzf core.tar.gz -C "$MOON_HOME/lib"
+          chmod +x "$MOON_HOME"/bin/*
+          export PATH="$MOON_HOME/bin:$PATH"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+          moon -C "$MOON_HOME/lib/core" bundle --target native,js
+          moon update
+      - name: Check application and build release binaries
+        run: |
+          make test
+          make build
+      - name: Verify TCP accounting in QEMU
+        run: |
+          make -f lab/bpf/Makefile run KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
+            MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"

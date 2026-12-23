@@ -1,0 +1,21 @@
+# Developing OpenLepus Insight
+
+Insight is an independent Linux TCP observability product for small businesses and homelabs. Read the [overview](README.md), [requirements](docs/requirements.md), [architecture](docs/architecture.md), [development guide](docs/development.md) and [handoff](docs/handoff.md) before changing the relevant areas. Distinguish planned behavior from shipped features.
+
+## From assignment to milestone review
+
+- On start and resume, inspect remotes, branches, worktrees, the index, untracked files, open issues, PRs and outstanding checks. Preserve unrelated work. Fetch before new work and branch from the latest `origin/main`. Reuse the task branch when continuing. Use separate worktrees for independent tasks.
+- Track priorities in the Insight GitHub Project and concrete outcomes in repository issues. Reuse matching issues or drafts. Record acceptance criteria, dependencies and remaining gaps. Keep Insight independent of the OpenLepus OS backlog and build tree.
+- Once a milestone is assigned, own the work through implementation, focused checks, diff review, commit, push, PR, CI failure diagnosis, fixes and eligible squash merge. Respect planning-only requests and explicit checkpoints. Escalate material scope changes, access blockers and decisions that require the maintainer. Continue independent work.
+- Use English for technical documentation, issues, commits and PRs. Keep [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned. Communicate with the maintainer in their preferred language. Use the repository email `lujun@openlepus.org` and a single descriptive Conventional Commits title for each commit, PR and squash result.
+- Check the latest base and review the complete diff and generated interfaces. Push feature branches only. Link the issue, explain behavior, evidence and limitations in the PR body. Avoid automatic closure for incomplete outcomes. Count checks on the reviewed revision only. Investigate failed runs before retrying. Recheck feedback, approvals, base and head after changes.
+- Squash merge eligible, reviewed changes through a PR with an empty squash body. Bind manual merges to the reviewed head. On a solely owned branch with only required checks pending, squash auto-merge is allowed. Disable it before updating the branch. Honor branch protection and outstanding reviews. Verify the landed revision on main and report pending post-merge checks.
+- At the milestone boundary, report issues, PRs, commits, measured results, reproducible checks, gaps and decisions. Wait for maintainer review before the next milestone. Releases, production deployments and changes to real hosts require separate authorization.
+
+## Engineering defaults
+
+- Keep typed models and accounting in MoonBit. Pass explicit events, counters and time to deterministic logic. Isolate Linux, C/libbpf, storage, HTTP and browser adapters. Preserve the existing Agent protocol and per-direction byte semantics across changes.
+- Test identity reuse, ambiguous ownership, loopback isolation, missing observations, duplicates and expiration. Keep unknown values distinct from zero. Bound buffers, work queues and history. Record loss, mode changes and degradation where users can see them.
+- Use project Make targets for simple tasks and MoonBit `.mbtx` for orchestration. Keep reusable tools local to Insight. Use ignored `.local/` for disposable dependencies, images and private logs. Exclude credentials, real network data and generated artifacts from uploads and commits.
+- Run focused local checks before shared GitHub Actions suites. For application changes use `make test` and `make build`, plus applicable lab and browser checks. Review formatting, local links and whitespace. For UI changes verify selection, narrow screens, missing data and reconnection.
+- Use isolated lab networks, loopback forwarding and disposable guests. Run privileged eBPF tests inside guests. Preserve host network settings and security policy. Verify both x86_64 and ARM64, starting with Linux 5.15. Report host, guest, emulation and physical hardware results separately. Distinguish simulated load from real TCP and unmeasured targets from observations.
