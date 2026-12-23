@@ -1,0 +1,52 @@
+----
+import {
+  "moonbitlang/async@0.22.11/shell",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+using @shell {type Cmd}
+
+///|
+async fn main {
+  guard @env.args() is [_, scenario, dir] else {
+    fail("compare.mbtx -- smoke|main|week EMPTY_DIRECTORY")
+  }
+  let shape = match scenario {
+    "smoke" => ["20", "10", "4", "2", "300"]
+    "main" => ["10000", "1000", "60", "20", "1800"]
+    "week" => ["0", "200", "60", "20", "10080"]
+    _ => fail("unknown scenario")
+  }
+  Cmd("mkdir", [dir]).run()
+  Cmd("moon", ["build", "--target", "native", "--release"]).run()
+  let mut expected = []
+  for name in ["ram", "duck", "lite", "blocks"] {
+    let path = dir + "/" + name + ".db"
+    let exe = "_build/native/release/build/" + name + "/" + name + ".exe"
+    let result = Cmd(exe, [path, ..shape]).output()
+    if !result.stderr().is_empty() {
+      println(result.stderr())
+    }
+    result.check()
+    println(result.stdout())
+    let digests = []
+    for line in result.stdout().split("\n") {
+      if line.has_prefix("query ") {
+        digests.push(line.split(" p50_us=").next().unwrap().to_owned())
+      }
+    }
+    guard digests.length() == (if scenario == "week" { 4 } else { 5 }) else {
+      fail("missing results")
+    }
+    if name == "ram" {
+      expected = digests
+    } else {
+      guard expected == digests else { fail(name + " result mismatch") }
+      Cmd("stat", ["-c", "%n bytes=%s", path]).run()
+    }
+    Cmd("stat", ["-c", "%n bytes=%s", exe]).run()
+  }
+  println("all results agree")
+}

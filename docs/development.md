@@ -71,3 +71,7 @@ From dist/ start the local Server as in the README and run ./bench with the same
 | 40 | 20,000 | 10,000 | 69.5 / 77 | 712 / 746 |
 
 POST excludes generation. SSE includes the 650 ms wait and parsing. The largest test has 20 host pairs and 10,000 flows. Physical latency, rendering thousands of links, concurrent viewers and endurance need separate measurements. Keep only sanitized aggregates.
+
+## Independent history storage experiment
+
+See the [MoonBit storage lab](../lab/storage/README.md) for isolated Linux benchmarks, dependency setup and results. The application build does not require either database.
