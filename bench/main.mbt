@@ -16,6 +16,7 @@ fn make(i : Int32, n : Int32, w : UInt64) -> String {
       } else {
         a
       },
+      life: None,
       cookie: j.to_uint64(),
       owner: Some({
         pid: i + 1,
@@ -43,6 +44,8 @@ fn make(i : Int32, n : Int32, w : UInt64) -> String {
     window: w,
     scan_ms: 0,
     rows,
+    report: None,
+    services: None,
     listens: [],
   }
   @json.to_json(batch).stringify()

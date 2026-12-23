@@ -6,6 +6,7 @@ fn fixture() -> (@wire.Batch, @wire.Batch) {
     tx: 123UL,
     rx: 24UL,
     owner: Some({ name: "proc", pid: 3, start: 9UL, }),
+    life: None,
     cookie: 1UL,
   }
   let a : @wire.Batch = {
@@ -13,6 +14,8 @@ fn fixture() -> (@wire.Batch, @wire.Batch) {
     window: 10UL,
     scan_ms: 25,
     rows: [r],
+    report: None,
+    services: None,
     listens: [],
   }
   (
@@ -27,7 +30,7 @@ fn fixture() -> (@wire.Batch, @wire.Batch) {
 
 ///|
 test "duplicate, conflict and precise deadline" {
-  let store : Store = { closed_window: 9UL, pending: Map([]), data: "", }
+  let store = Store::new(9UL)
   let (a, b) = fixture()
   assert_true(store.add(a, 10002UL) == 200)
   assert_true(store.add(a, 10003UL) == 200)

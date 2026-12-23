@@ -9,6 +9,63 @@ import {
 using @shell {type Cmd}
 
 ///|
+fn env(name : String, fallback : String) -> String {
+  @env.get_env_var(name).unwrap_or(fallback)
+}
+
+///|
+fn flags(name : String, fallback : String) -> Array[String] {
+  env(name, fallback)
+  .split(" ")
+  .filter(s => !s.is_empty())
+  .map(s => s.to_owned())
+  .collect()
+}
+
+///|
+async fn probe() -> Unit {
+  let machine = Cmd("uname", ["-m"]).output()
+  machine.check()
+  let arch = match machine.stdout().trim().to_owned() {
+    "x86_64" => "x86"
+    "aarch64" => "arm64"
+    other => fail("unsupported architecture " + other)
+  }
+  let out = "_build/probe"
+  Cmd("mkdir", ["-p", out]).run()
+  let triplet = Cmd("gcc", ["-dumpmachine"]).output()
+  triplet.check()
+  Cmd(
+    env("CLANG", "clang"),
+    [
+      "-target",
+      "bpf",
+      "-mcpu=v2",
+      "-D__TARGET_ARCH_" + arch,
+      "-O2",
+      "-g",
+      ..flags(
+        "BPF_FLAGS",
+        "-I/usr/include/" + triplet.stdout().trim().to_owned(),
+      ),
+      "-c",
+      "agent/bpf/trace.bpf.c",
+      "-o",
+      out + "/trace.bpf.o",
+    ],
+  ).run()
+  Cmd(
+    env("BPFTOOL", "bpftool"),
+    ["gen", "skeleton", out + "/trace.bpf.o"],
+    stdout=ToFile(out + "/trace.skel.h"),
+  ).run()
+  // moon tracks native stub sources but not generated header dependencies.
+  for obj in @shell.glob("_build/native/*/*/agent/probe.o") {
+    Cmd("rm", ["-f", obj]).run()
+  }
+}
+
+///|
 async fn build() -> Unit {
   Cmd("moon", ["build", "--target", "native", "--release"]).run()
   Cmd("moon", ["build", "web", "--target", "wasm-gc", "--release"]).run()
@@ -32,6 +89,7 @@ async fn build() -> Unit {
 
 ///|
 async fn main {
+  probe()
   match @env.args()[1:] {
     ["build"] => build()
     ["test"] =>

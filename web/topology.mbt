@@ -79,7 +79,7 @@ fn describe_link(l : @wire.Link, v : View) -> Array[Node] {
       el(
         "div",
         [
-          el("small", [Text("TCP \{i+1}\{note}")]),
+          el("small", [Text("TCP \{i+1}\{note}\{lifecycle(e)}")]),
           el("div", [Text("A　" + e.a)]),
           el("div", [Text("B　" + e.b)]),
           el("em", [Text("→ \{size(e.ab)}/s　← \{size(e.ba)}/s")]),

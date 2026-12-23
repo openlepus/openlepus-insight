@@ -54,7 +54,18 @@ fn render(
     "summary",
     "单侧 \{f.singles}　·　计数差异 \{f.skew}　·　冲突 \{f.conflicts}",
   )
-  set("agents", f.nodes.join("      /      "))
+  let issues = f.agents
+    .filter(a => a.status != "online" && a.status != "recovered")
+    .length()
+  set(
+    "health",
+    if issues > 0 {
+      "Agent 采集状态 · \{issues} 个节点需关注"
+    } else {
+      "Agent 采集状态"
+    },
+  )
+  mount("agents", f.agents.map(agent_status))
   let rows = []
   for e in f.edges {
     let state = match e.status {
@@ -62,7 +73,7 @@ fn render(
       "skew" => "计数差异"
       _ => "单侧"
     }
-    rows.push(row([e.a, e.b, size(e.ab), size(e.ba), state]))
+    rows.push(row([e.a, e.b, size(e.ab), size(e.ba), state + lifecycle(e)]))
   }
   if f.edges.is_empty() {
     rows.push(row(["等待稳定 TCP 连接…"]))

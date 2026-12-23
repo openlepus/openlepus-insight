@@ -14,7 +14,7 @@ async fn answer(
 }
 
 ///|
-async fn receive(c : @http.ServerConnection) -> @wire.Batch {
+async fn receive(c : @http.ServerConnection) -> (@wire.Batch, Int32) {
   let buf = Buffer()
   while c.read_some(max_len=65536) is Some(s) {
     if buf.length() + s.length() > 4194304 {
@@ -22,7 +22,7 @@ async fn receive(c : @http.ServerConnection) -> @wire.Batch {
     }
     buf.write_bytesview(s)
   }
-  @json.from_json(@json.parse(@utf8.decode(buf.to_bytes())))
+  (@json.from_json(@json.parse(@utf8.decode(buf.to_bytes()))), buf.length())
 }
 
 ///|
@@ -40,33 +40,46 @@ async fn run() -> Unit {
   let js = @fs.read_file("bridge.js").text()
   let css = @fs.read_file("style.css").text()
   let wasm = @fs.read_file("web.wasm").binary()
-  let input = @http.Server(@socket.Addr::parse(ingest), reuse_addr=true)
+  let input = @socket.TcpServer(@socket.Addr::parse(ingest), reuse_addr=true)
   defer input.close()
   let view = @http.Server(@socket.Addr::parse(ui), reuse_addr=true)
   defer view.close()
-  let store : Store = {
-    closed_window: (@env.now() - 650UL) / 1000UL,
-    pending: Map([]),
-    data: "",
-  }
+  let store = Store::new((@env.now() - 650UL) / 1000UL)
   println("ingest \{ingest} UI http://\{ui}")
   @async.with_task_group(async fn(group) {
     group.spawn_bg(async fn() {
       input.run_forever(
-        async fn(req, _, c) {
-          let code = if req.meth != Post || req.path != "/report" {
-            404
-          } else if req.headers.get("Authorization") != Some("Bearer " + token) {
-            401
+        async fn(conn, peer) {
+          let c = @http.ServerConnection::new(conn)
+          defer c.close()
+          let endpoint = peer.to_string()
+          let address = if endpoint.rev_find(":") is Some(i) {
+            endpoint[:i].to_owned()
           } else {
-            try {
-              let b = @async.with_timeout(1500, async fn() { receive(c) })
-              store.add(b, @env.now())
-            } catch {
-              _ => 400
+            endpoint
+          }
+          while true {
+            let req = @async.with_timeout(5000, async fn() { c.read_request() })
+            let code = if req.meth != Post || req.path != "/report" {
+              404
+            } else if req.headers.get("Authorization") !=
+              Some("Bearer " + token) {
+              401
+            } else {
+              try {
+                let (b, bytes) = @async.with_timeout(1500, async fn() {
+                  receive(c)
+                })
+                store.add(b, @env.now(), bytes~, address~)
+              } catch {
+                _ => 400
+              }
+            }
+            answer(c, code, "text/plain", "\{code}")
+            if code != 200 {
+              break
             }
           }
-          answer(c, code, "text/plain", "\{code}")
         },
         allow_failure=true,
         max_connections=160,
@@ -76,14 +89,8 @@ async fn run() -> Unit {
       while true {
         let w = (@env.now() - 650UL) / 1000UL
         if w > store.closed_window {
-          let frame = merge(w, store.pending.get(w).unwrap_or(Map([])))
+          let frame = store.settle(w)
           store.data = @json.to_json(frame).stringify()
-          store.closed_window = w
-          for k in store.pending.keys().to_array() {
-            if k <= w {
-              store.pending.remove(k)
-            }
-          }
         }
         @async.sleep(15)
       }

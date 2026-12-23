@@ -129,13 +129,17 @@ moonbit_bytes_t directory_entry(DIR *dir) {
 
 int directory_valid(DIR *dir) { return dir != NULL; }
 
-moonbit_bytes_t link_target(DIR *dir, const char *name) {
+moonbit_bytes_t next_link(DIR *dir) {
     char target[64];
-    ssize_t n = readlinkat(dirfd(dir), name, target, sizeof(target) - 1);
-    if (n < 0 || n == sizeof(target) - 1)
-        return copy_text("");
-    target[n] = 0;
-    return copy_text(target);
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (entry->d_name[0] == '.') continue;
+        ssize_t n = readlinkat(dirfd(dir), entry->d_name, target, sizeof(target)-1);
+        if (n <= 0 || n == sizeof(target)-1) continue;
+        target[n] = 0;
+        return copy_text(target);
+    }
+    return copy_text("");
 }
 
 moonbit_bytes_t read_record(const char *path) {

@@ -1,5 +1,6 @@
 import {
   "openlepus/insight/wire",
+  "openlepus/insight/agent/libbpf",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
@@ -13,5 +14,10 @@ supported_targets = "+native"
 pkgtype(kind: "executable")
 
 options(
-  "native-stub": [ "linux.c" ],
+  "native-stub": [ "linux.c", "probe.c" ],
+  link: {
+    "native": {
+      "cc-link-flags": "-Wl,-Bstatic -lbpf -lelf -lz -Wl,-Bdynamic -pthread",
+    },
+  },
 )

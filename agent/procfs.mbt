@@ -23,8 +23,8 @@ extern "C" fn close_dir(dir : Directory) -> Int32 = "closedir"
 extern "C" fn read_record(path : Bytes) -> Bytes = "read_record"
 
 ///|
-#borrow(dir, name)
-extern "C" fn link_target(dir : Directory, name : Bytes) -> Bytes = "link_target"
+#borrow(dir)
+extern "C" fn next_link(dir : Directory) -> Bytes = "next_link"
 
 ///|
 fn socket_inode(target : String) -> UInt64? {
@@ -89,14 +89,13 @@ fn resolve_proc(index : Map[UInt64, Socket]) -> Int32 raise {
     scanned += 1
     let held = []
     while true {
-      let fd = @utf8.decode_lossy(entry(dir))
-      if fd.is_empty() {
+      let target = next_link(dir)
+      if target.is_empty() {
         break
       }
-      if fd.has_prefix(".") {
+      if !target.has_prefix(b"socket:[") {
         continue
       }
-      let target = link_target(dir, @utf8.encode(fd + "\u0000"))
       if socket_inode(@utf8.decode_lossy(target)) is Some(ino) &&
         index.get(ino) is Some(row) {
         held.push(row)

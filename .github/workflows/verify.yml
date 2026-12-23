@@ -53,6 +53,8 @@ jobs:
           moon run build.mbtx -- test
           moon run build.mbtx -- build
       - name: Verify TCP accounting in QEMU
+        env:
+          AGENT_LAB: "1"
         run: |
           KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
             MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko" \

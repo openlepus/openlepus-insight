@@ -17,6 +17,9 @@
 #include <unistd.h>
 #include "trace.skel.h"
 #include "event.h"
+#include <sys/resource.h>
+#include <time.h>
+#include <signal.h>
 
 int diag_open(int v6);
 int diag_next(int fd);
@@ -65,10 +68,15 @@ static void setup(void) {
 
 static struct sample result[2];
 static int seen;
+static int discarding;
+void discard_samples(int enable) { discarding = enable; }
 int collect(void *data, uint64_t size) {
+    if (discarding) return 0;
+    if (size == sizeof(struct sample) && !((struct sample *)data)->terminal) return 0;
     if (size != sizeof(struct sample) || seen >= 2) return -EPROTO;
     result[seen++] = *(struct sample *)data;
     struct sample s = result[seen - 1];
+    printf("active=%u tx_fin=%u rx_fin=%u reset=%u family=%u\n",s.active,s.tx_fin,s.rx_fin,s.reset,s.family);
     printf("event port=%u peer=%u pid=%u cookie=%llu tx=%llu rx=%llu\n", s.port, s.peer,
            s.pid, s.cookie, s.acked, s.received);
     return 0;
@@ -162,13 +170,20 @@ int probe_error(struct trace_bpf *p) { return libbpf_get_error(p); }
 struct trace_bpf *probe_open(int missing) {
     struct bpf_object_open_opts opts = {
         .sz = sizeof(opts), .btf_custom_path = "/missing-target.btf"};
-    return trace_bpf__open_opts(missing ? &opts : NULL);
+    struct trace_bpf *p = trace_bpf__open_opts(missing ? &opts : NULL);
+    if (p) {
+        struct stat st;
+        REQUIRE(stat("/proc/self/ns/net", &st) == 0);
+        p->bss->target_ns = st.st_ino;
+    }
+    return p;
 }
 void probe_destroy(struct trace_bpf *p) { trace_bpf__destroy(p); }
 struct bpf_object_skeleton *probe_skeleton(struct trace_bpf *p) { return p->skeleton; }
 struct bpf_map *owner_map(struct trace_bpf *p) { return p->maps.owners; }
 struct bpf_map *event_map(struct trace_bpf *p) { return p->maps.events; }
 uint64_t dropped(struct trace_bpf *p) { return p->bss->dropped; }
+uint64_t ring_lost(struct trace_bpf *p) { return p->bss->ring_lost; }
 uint64_t established(struct trace_bpf *p) { return p->bss->established; }
 
 extern int verify(int scenario);
@@ -186,6 +201,30 @@ static void restricted_load(void) {
     caps[1].effective = caps[1].permitted = (1U << (CAP_BPF - 32)) | (1U << (CAP_PERFMON - 32));
     REQUIRE(syscall(SYS_capset, &header, caps) == 0);
     run(1);
+}
+
+#include "agent_guest.h"
+#include <sched.h>
+
+void saturate(void) {
+    int listener = fixture_listener(AF_INET, 18300);
+    for (int i=0; i<200; i++) short_flow(listener,0);
+    close(listener);
+}
+
+void other_namespace(void) {
+    int child = fork();
+    REQUIRE(child >= 0);
+    if (!child) {
+        REQUIRE(!unshare(CLONE_NEWNET));
+        int fd = socket(AF_INET, SOCK_DGRAM, 0);
+        struct ifreq ifr = {.ifr_name = "lo", .ifr_flags = IFF_UP};
+        REQUIRE(!ioctl(fd, SIOCSIFFLAGS, &ifr));
+        int listener = fixture_listener(AF_INET, 18301);
+        short_flow(listener,0);
+        _exit(0);
+    }
+    child_done(child);
 }
 
 int main(void) {
@@ -213,6 +252,8 @@ int main(void) {
     child_done(limited);
     run(2);
     run(3);
+    run(4);
+    if (!access("/agent", X_OK)) agent_lab();
     puts("INSIGHT_LAB_PASS");
     reboot(RB_POWER_OFF);
     return 0;

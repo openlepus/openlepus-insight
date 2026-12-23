@@ -86,6 +86,9 @@ fn batch(
   let rows : Array[@wire.Row] = []
   let listens = []
   for r in after {
+    if !r.listen && old.is_empty() {
+      continue
+    }
     let src = "[\{r.local_ip}]:\{r.sport}"
     if r.listen {
       let names = r.owners.map(o => "\{o.name} #\{o.pid}").join(",")
@@ -108,12 +111,13 @@ fn batch(
       src,
       dst: "[\{r.remote}]:\{r.dport}",
       owner,
+      life: None,
       cookie: r.id,
       tx: r.tx - p.tx,
       rx: r.rx - p.rx,
     })
   }
-  { node, window, scan_ms, rows, listens, }
+  { node, window, scan_ms, rows, listens, report: None, services: None, }
 }
 
 ///|

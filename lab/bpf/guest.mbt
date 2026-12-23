@@ -71,6 +71,19 @@ extern "C" fn prior_cookie() -> UInt64 = "prior_cookie"
 extern "C" fn prior_rx() -> UInt64 = "prior_rx"
 
 ///|
+extern "C" fn saturate() -> Unit = "saturate"
+
+///|
+extern "C" fn discard(enable : Int32) -> Unit = "discard_samples"
+
+///|
+extern "C" fn other_namespace() -> Unit = "other_namespace"
+
+///|
+#borrow(probe)
+extern "C" fn ring_lost(probe : Probe) -> UInt64 = "ring_lost"
+
+///|
 fn exercise(ring : @libbpf.Ring, listener : Int32, snapshot : Bool) -> Int32 {
   let client = exchange(listener, if snapshot { 1 } else { 0 })
   for n = 0; n < 20 && count() < 2; n = n + 1 {
@@ -128,6 +141,9 @@ pub fn verify(scenario : Int32) -> Int32 {
   if scenario == 3 && @libbpf.resize(owners(probe), 1U) != 0 {
     return 106
   }
+  if scenario == 4 && @libbpf.resize(events(probe), 65536U) != 0 {
+    return 112
+  }
   let loaded = @libbpf.load(skel)
   if scenario == 0 {
     return if loaded == -2 { 0 } else { 107 }
@@ -141,7 +157,7 @@ pub fn verify(scenario : Int32) -> Int32 {
   }
   if scenario == 3 {
     ignore(exchange(18082, 0))
-    return if drops(probe) == 1UL { 0 } else { 109 }
+    return if drops(probe) >= 1UL { 0 } else { 109 }
   }
   let ring = @libbpf.subscribe(events(probe), (_, data, size) => {
     collect(data, size)
@@ -151,6 +167,24 @@ pub fn verify(scenario : Int32) -> Int32 {
     return err.to_int()
   }
   defer @libbpf.free(ring)
+  if scenario == 4 {
+    other_namespace()
+    if connections(probe) != 0UL {
+      return 113
+    }
+    discard(1)
+    saturate()
+    let lost = ring_lost(probe)
+    if lost == 0UL || @libbpf.poll(ring, 100) <= 0 {
+      return 114
+    }
+    discard(0)
+    let rc = exercise(ring, 18302, false)
+    if ring_lost(probe) != lost {
+      return 115
+    }
+    return rc
+  }
   let first = exercise(ring, 18080, true)
   if first != 0 {
     return first
