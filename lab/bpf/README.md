@@ -27,9 +27,9 @@ The [guest C adapter](guest.c) supplies PID 1, mount and capability operations, 
 
 ## Integrated Agent
 
-Both guest targets run the shared CO-RE probe, MoonBit binding, diagnostic cursor and guest checks. They exercise namespace exclusion, map overflow, ring saturation and recovery. The x86_64 guest additionally runs the release Agent against a local HTTP receiver. It compares Native and Hybrid between snapshots, checks IPv4, IPv6 and reset traffic, denies privileges for auto and strict startup and compares the retried body after HTTP 503. The ARM64 guest uses a static test harness. Service-level minimum permissions and physical hosts remain unverified.
+Both guest targets run the shared CO-RE probe, MoonBit binding, diagnostic cursor and guest checks. They exercise namespace exclusion, map overflow, ring saturation and recovery. Both guests also run the complete Agent against a local HTTP receiver. Each compares Native and Hybrid between snapshots, checks IPv4, IPv6 and reset traffic, denies privileges for auto and strict startup and compares the retried body after HTTP 503. The ARM64 lab links the release translation unit statically. Both formats require byte-identical HTTP 503 retries. Service-level minimum permissions and physical hosts remain unverified.
 
-## Short workload comparison
+## Historical M2 JSON measurements
 
 Two Ubuntu 5.15 x86_64 KVM trials used four one-second rounds per load after warmup. Each loopback pair contributes two local sockets. CPU is Agent process time divided by elapsed time on one core. Peak RSS is from wait4. Body sizes sum successful request payloads per window, excluding HTTP headers. Hybrid can also observe the upload connections.
 
@@ -43,3 +43,18 @@ Two Ubuntu 5.15 x86_64 KVM trials used four one-second rounds per load after war
 At 10,000 sockets the last guest recorded 349 tracing program calls in 440,669 ns in aggregate and 4,456,448 bytes of owner map memlock. Ring fdinfo reported zero despite a configured 4 MiB buffer. Total kernel memory remains unmeasured. One unknown owner appeared in the first Hybrid round of each load.
 
 A separate burst ran 1,000 sequential connections between snapshots with 1,024 bytes out and 512 back. In the last trial P50/P95/P99 times in microseconds were 54/76/100 without collection, 37/44/53 for Native and 66/235/382 for Hybrid. Native reported no closed rows. Hybrid reported 2,002 including both sides of an upload, zero unknown owners, drops or map failures and 471,038 bytes of JSON. Timing varied substantially between trials. These samples establish functional coverage and identify CPU and upload costs. They cannot establish sustained throughput, latency impact or physical capacity.
+
+## Compact upload comparison
+
+Rebuild M2 at 28f544e and the current Agent, then follow the [guest instructions](../../docs/development.md#tcp-lifecycle-guest-lab) with AGENT_LAB=1 and CHURN=1. These are consecutive runs on Ubuntu 5.15 x86_64 KVM, using the four-round method above with profiling disabled. Each cell compares M2 JSON with the compact Agent.
+
+| Local sockets | Mode | Single-core CPU | Peak RSS (KiB) | Max scan (ms) | Last body (bytes) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | Native | 2.21% → 2.17% | 5,740 → 4,228 | 28 → 26 | 134,550 → 15,549 |
+| 1,000 | Hybrid | 2.25% → 2.01% | 14,040 → 14,052 | 28 → 24 | 135,089 → 15,694 |
+| 10,000 | Native | 8.51% → 8.10% | 18,840 → 11,292 | 83 → 81 | 1,353,097 → 152,228 |
+| 10,000 | Hybrid | 8.33% → 7.96% | 28,120 → 20,928 | 79 → 83 | 1,355,802 → 152,855 |
+
+The 10,000-socket Hybrid run delivered five fragments and 10,010 rows including upload connections. The first round had one unknown owner, the next three had zero. A second compact trial measured 7.55% CPU and 20,768 KiB peak RSS at this load and 2.63% CPU at 1,000 sockets. Small CPU differences and scan maxima vary between runs. In an instrumented trial before the procfs and address changes, a 10,000-socket Hybrid round took 33.7 ms in diagnostics, 42.1 ms in procfs, 6.7 ms in reconciliation and 1.9 ms in encoding. Timings are elapsed durations and depend on guest scheduling.
+
+The compact burst settles both HTTP retry connections before starting 1,000 short connections. Hybrid reported 2,002 closures including the upload pair, no loss, map failures or unknown owners, and 66,679 bytes versus 471,038 bytes for JSON. Native reported no closures. P50/P95/P99 connection times in microseconds were 51/65/100 disabled, 38/65/85 Native and 61/104/130 Hybrid. Small transfers and brief virtualized trials cannot establish sustained service capacity.

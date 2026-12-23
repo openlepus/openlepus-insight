@@ -6,7 +6,11 @@ static pid_t launch_agent(const char *mode, int restricted) {
         if (restricted) REQUIRE(setuid(65534) == 0);
         setenv("OPENLEPUS_INSIGHT_TOKEN", "isolated-demo-only", 1);
         setenv("OPENLEPUS_INSIGHT_MODE", mode, 1);
+#ifdef __aarch64__
+        execl("/agent", "agent",
+#else
         execl("/lib64/ld-linux-x86-64.so.2", "ld", "--library-path", "/lib64", "/agent",
+#endif
               "guest", "http://127.0.0.2:19301", "*", NULL);
         _exit(99);
     }
@@ -117,6 +121,7 @@ static void agent_lab(void) {
     struct timeval timeout = {8,0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     int status;
+    setenv("OPENLEPUS_INSIGHT_FORMAT","json",1);
     pid_t strict = launch_agent("hybrid", 1);
     REQUIRE(waitpid(strict, &status, 0) == strict && WIFEXITED(status) && WEXITSTATUS(status)==1);
     if (!access("/bench",F_OK)) churn(18200);
@@ -138,20 +143,35 @@ static void agent_lab(void) {
         close(reset);
         size_t bytes = report(fd,0);
         printf("mode=%s second=%s\n",mode,body);
-        if (i>0 && !access("/bench",F_OK)) {
-            churn(18200+i);
-            bytes=report(fd,0);
-            printf("churn-report mode=%s bytes=%zu %.360s\n",mode,bytes,body);
-        }
         kill(agent,SIGTERM);
         struct rusage usage;
         REQUIRE(wait4(agent, &status, 0, &usage) == agent);
         printf("workload mode=%s bytes=%zu rss_kib=%ld cpu_us=%ld\n",mode,bytes,usage.ru_maxrss,
                (usage.ru_stime.tv_sec+usage.ru_utime.tv_sec)*1000000L+usage.ru_stime.tv_usec+usage.ru_utime.tv_usec);
     }
+    setenv("OPENLEPUS_INSIGHT_FORMAT","compact",1);
+    for (int i=1; i<=2; i++) {
+        const char *mode = i==1 ? "native" : "hybrid";
+        pid_t agent=launch_agent(mode,0);
+        size_t n=report(fd,1);
+        REQUIRE(n>4 && !memcmp(body,"OLB1",4));
+        memcpy(replay,body,n);
+        REQUIRE(report(fd,0)==n && !memcmp(body,replay,n));
+        if (!access("/bench",F_OK)) {
+            // Settle both retry connections before the measured burst.
+            receive_window(fd);
+            churn(18200+i);
+            size_t bytes=receive_window(fd);
+            REQUIRE(number("\"closed\":") == (i==1 ? 0 : 2002));
+            printf("churn-report mode=%s bytes=%zu %.370s\n",mode,bytes,body);
+        }
+        kill(agent,SIGTERM);
+        REQUIRE(waitpid(agent,NULL,0)==agent);
+    }
     if (!access("/bench",F_OK)) {
         struct rlimit nofile={25000,25000};
         REQUIRE(!setrlimit(RLIMIT_NOFILE,&nofile));
+        if (!access("/profile",F_OK)) setenv("OPENLEPUS_INSIGHT_PROFILE","1",1);
         sample_load(fd,1000);
         sample_load(fd,10000);
     }

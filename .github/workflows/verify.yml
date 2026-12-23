@@ -60,6 +60,8 @@ jobs:
             MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko" \
             moon run lab/bpf/guest.mbtx -- run
       - name: Verify ARM64 TCP accounting in QEMU
+        env:
+          AGENT_LAB: "1"
         run: |
           ARCH=arm64 CC=aarch64-linux-gnu-gcc \
             GUEST_FLAGS="-idirafter /usr/include -L/usr/lib/aarch64-linux-gnu" \

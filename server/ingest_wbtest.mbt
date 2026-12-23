@@ -147,3 +147,21 @@ test "report budgets and bad totals are enforced before settlement" {
   assert_eq(store.add(part(1), 10650UL), 409)
   assert_eq(store.settle(10UL).agents[0].status, "incomplete")
 }
+
+///|
+test "compact and JSON fragments can be retried across formats" {
+  let store = Store::new(9UL)
+  let a = part(0)
+  let b = part(1)
+  let compact = @wire.pack(a)
+  assert_eq(
+    store.add(@wire.unpack(compact), 10010UL, bytes=compact.length()),
+    200,
+  )
+  let replay : @wire.Batch = @json.from_json(@json.to_json(a))
+  assert_eq(store.add(replay, 10015UL, bytes=1000), 200)
+  assert_eq(store.add(b, 10020UL, bytes=50), 200)
+  let frame = store.settle(10UL)
+  assert_eq(frame.agents[0].bytes, compact.length() + 50)
+  assert_eq(frame.unique, 294UL)
+}

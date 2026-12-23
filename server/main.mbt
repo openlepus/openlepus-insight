@@ -14,7 +14,10 @@ async fn answer(
 }
 
 ///|
-async fn receive(c : @http.ServerConnection) -> (@wire.Batch, Int32) {
+async fn receive(
+  c : @http.ServerConnection,
+  compact : Bool,
+) -> (@wire.Batch, Int32) {
   let buf = Buffer()
   while c.read_some(max_len=65536) is Some(s) {
     if buf.length() + s.length() > 4194304 {
@@ -22,7 +25,13 @@ async fn receive(c : @http.ServerConnection) -> (@wire.Batch, Int32) {
     }
     buf.write_bytesview(s)
   }
-  (@json.from_json(@json.parse(@utf8.decode(buf.to_bytes()))), buf.length())
+  let bytes = buf.to_bytes()
+  let batch : @wire.Batch = if compact {
+    @wire.unpack(bytes)
+  } else {
+    @json.from_json(@json.parse(@utf8.decode(bytes)))
+  }
+  (batch, buf.length())
 }
 
 ///|
@@ -68,7 +77,10 @@ async fn run() -> Unit {
             } else {
               try {
                 let (b, bytes) = @async.with_timeout(1500, async fn() {
-                  receive(c)
+                  receive(
+                    c,
+                    req.headers.get("Content-Type") == Some(@wire.COMPACT),
+                  )
                 })
                 store.add(b, @env.now(), bytes~, address~)
               } catch {

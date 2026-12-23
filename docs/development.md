@@ -23,16 +23,16 @@ From the repository root, set KERNEL to the x86_64 boot image and MODULES to the
 KERNEL="$KERNEL" MODULES="$MODULES" moon run lab/bpf/guest.mbtx -- run
 ```
 
-For ARM64 use a raw Linux Image, the ARM64 modules and a matching static toolchain. The CI workflow extracts Debian cloud kernels and exercises both guests. The cross compiler needs target libbpf, libelf and zlib archives.
+Run the release build first. For ARM64 use a raw Linux Image, the ARM64 modules and a matching static toolchain. The CI workflow extracts Debian cloud kernels and exercises both guests. The cross compiler needs target libbpf, libelf and zlib archives.
 
 ```bash
-ARCH=arm64 CC=aarch64-linux-gnu-gcc \
+AGENT_LAB=1 ARCH=arm64 CC=aarch64-linux-gnu-gcc \
   GUEST_FLAGS="-idirafter /usr/include -L/usr/lib/aarch64-linux-gnu" \
   QEMU=qemu-system-aarch64 MACHINE="-machine virt -cpu max" CONSOLE=ttyAMA0 \
   KERNEL="$ARM_IMAGE" MODULES="$ARM_MODULES" moon run lab/bpf/guest.mbtx -- run
 ```
 
-For the x86_64 release Agent, run the application build first and add AGENT_LAB=1 to the x86_64 guest command. This includes the executable and matching host glibc libraries. Set CHURN=1 as well for the optional workload comparison. For local KVM use MACHINE="-machine q35,accel=kvm -cpu host". Keep raw serial logs private.
+The ARM64 guest cross-compiles the generated release Agent C translation unit with the target skeleton, MoonBit runtime sources, async stubs and static libraries. This tests the full application under emulation. For the x86_64 release Agent, run the application build first and add AGENT_LAB=1 to the x86_64 guest command. This includes the executable and matching host glibc libraries. Set CHURN=1 as well for the optional workload comparison. Add PROFILE=1 for stage timings in microseconds. Outside the guest, OPENLEPUS_INSIGHT_PROFILE=1 enables the same diagnostic logs. Disable profiling when comparing CPU. For local KVM use MACHINE="-machine q35,accel=kvm -cpu host". Keep raw serial logs private.
 
 The MBTX script rebuilds each time in an architecture-specific directory. It builds a CO-RE object, embeds the generated skeleton, compiles the MoonBit foreign library and links the Agent's real diagnostic cursor into a static guest init. It checks for INSIGHT_LAB_PASS in .local/bpf/<arch>/serial.log. Missing-target BTF errors are deliberate. A restricted kprobe denial is reported separately from the mandatory successful privileged attachment.
 
@@ -56,7 +56,7 @@ sed -n 's/^data: //p' /tmp/insight-lab-output.txt | jq -se '
   )'
 ```
 
-Two Agents, one Server and an SSE client observe real TCP over veth. Twelve rounds yield 30 MiB raw and 15 MiB unique. They share a kernel and /proc.
+One compact Agent and one JSON Agent, one Server and an SSE client observe real TCP over veth. Twelve rounds yield 30 MiB raw and 15 MiB unique. They share a kernel and /proc.
 
 ## Historical snapshot Server baseline
 

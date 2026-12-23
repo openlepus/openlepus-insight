@@ -51,6 +51,7 @@ static unsigned number(const char *key) {
 
 static size_t receive_window(int sink) {
     size_t bytes=report(sink,0);
+    REQUIRE(!memcmp(body,"OLB1",4));
     unsigned count=number("\"parts\":");
     unsigned window=number("\"window\":\"");
     unsigned mask=1U << number("\"part\":");

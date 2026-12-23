@@ -28,6 +28,13 @@ async fn run() -> Unit {
     .trim()
     .to_owned()
   guard !boot.is_empty() else { fail("missing Linux boot ID") }
+  let profile = @env.get_env_var("OPENLEPUS_INSIGHT_PROFILE") == Some("1")
+  let compact = match
+    @env.get_env_var("OPENLEPUS_INSIGHT_FORMAT").unwrap_or("compact") {
+    "compact" => true
+    "json" => false
+    _ => fail("expected compact or json for OPENLEPUS_INSIGHT_FORMAT")
+  }
   let requested = @env.get_env_var("OPENLEPUS_INSIGHT_MODE").unwrap_or("auto")
   let (enabled, reason) = policy(requested, start_probe)
   let mut hybrid = enabled
@@ -35,7 +42,7 @@ async fn run() -> Unit {
   let mut fallback = reason
   println("agent \{node} hybrid=\{hybrid} \{reason}")
   let mut ledger = Ledger::new(mono_ns())
-  let mut prev = scan(peer)
+  let mut prev = scan(peer, profile)
   if hybrid {
     let cutoff = mono_ns()
     ignore(ledger.reconcile(prev, drain(peer, cutoff), cutoff, false))
@@ -57,7 +64,7 @@ async fn run() -> Unit {
       hybrid = false
       missed += 1
     }
-    let after = scan(peer) catch {
+    let after = scan(peer, profile) catch {
       e => {
         println("scan failed \{e}")
         missed += 1
@@ -151,11 +158,14 @@ async fn run() -> Unit {
       listens: base.listens[:limit].to_owned(),
       services: Some(services[:limit].to_owned()),
     }
+    if profile {
+      println("profile reconcile_us=\{(mono_ns()-cutoff)/1000UL}")
+    }
     prev = after
     last = w
     failed = failures
     lost = drops
-    missed = if upload(url, token, b) { 0 } else { 1 }
+    missed = if upload(url, token, b, compact, profile) { 0 } else { 1 }
   }
 }
 

@@ -27,15 +27,30 @@ extern "C" fn read_record(path : Bytes) -> Bytes = "read_record"
 extern "C" fn next_link(dir : Directory) -> Bytes = "next_link"
 
 ///|
-fn socket_inode(target : String) -> UInt64? {
-  guard target[:].strip_prefix("socket:[") is Some(t) &&
-    t.strip_suffix("]") is Some(n) else {
+fn socket_inode(target : Bytes) -> UInt64? {
+  let end = target.length() - 1
+  guard end > 8 &&
+    end <= 18 &&
+    target[end] == 93 &&
+    target.has_prefix(b"socket:[") else {
     return None
   }
-  Some(@string.parse_uint64(n)) catch {
-    _ => None
+  let mut n = 0UL
+  for i in 8..<end {
+    let digit = target[i].to_int() - 48
+    guard digit >= 0 && digit <= 9 else { return None }
+    n = n * 10UL + digit.to_uint64()
+  }
+  if n > 0UL && n <= 0xffff_ffffUL {
+    Some(n)
+  } else {
+    None
   }
 }
+
+///|
+#borrow(dir)
+extern "C" fn rewind_dir(dir : Directory) -> Unit = "rewinddir"
 
 ///|
 /// comm can include spaces, parentheses and newlines. Field 3 starts after
@@ -82,22 +97,24 @@ fn resolve_proc(index : Map[UInt64, Socket]) -> Int32 raise {
       pid > 0 else {
       continue
     }
-    guard identity(pid) is Some(owner) else { continue }
     let dir = open_dir(@utf8.encode("/proc/\{pid}/fd\u0000"))
     guard dir_valid(dir) != 0 else { continue }
     defer ignore(close_dir(dir))
     scanned += 1
+    // Skip empty descriptor tables. Rewind before reading any ownership
+    // evidence so both identity checks still bracket the descriptor scan.
+    if next_link(dir).is_empty() {
+      continue
+    }
+    guard identity(pid) is Some(owner) else { continue }
+    rewind_dir(dir)
     let held = []
     while true {
       let target = next_link(dir)
       if target.is_empty() {
         break
       }
-      if !target.has_prefix(b"socket:[") {
-        continue
-      }
-      if socket_inode(@utf8.decode_lossy(target)) is Some(ino) &&
-        index.get(ino) is Some(row) {
+      if socket_inode(target) is Some(ino) && index.get(ino) is Some(row) {
         held.push(row)
       }
     }
