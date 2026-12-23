@@ -1,18 +1,18 @@
 # OpenLepus Insight
 
-OpenLepus Insight 是独立部署的局域网 TCP 观测工具。它将多台 Linux 主机的连接记录合并为实时拓扑，帮助你回答三个问题。
+[简体中文](README_zh_CN.md)
 
-- 哪些主机正在通信？
-- 两端分别是哪个进程、哪个端口？
-- 这条链路每秒在两个方向传输了多少数据？
+OpenLepus Insight is a standalone TCP monitor for small businesses and homelabs. It combines reports from Linux hosts into a live map. Use it to find out which hosts are talking, which processes and ports are involved, and how much data moves in each direction every second.
 
-点击节点查看相关进程和监听端口，点击连线查看双向流量和每条 TCP 连接。两端同时上报时，每个方向只计一次。只有一端可见时，页面会标记单侧观测。
+Select a host to see processes and listeners. Select a link to inspect both directions and every connection. When both endpoints report a transfer, the server counts it once. A single Agent on a Linux NAS can show its traffic to a PC or a public service and the local process. Connections between two unmonitored devices are invisible.
 
-![五节点模拟网络，选中的网关与服务之间有两条连接](docs/topology.png)
+![Five simulated nodes with two connections on the selected gateway link](docs/topology.png)
 
-## 本机体验
+The Agent samples sockets periodically and can miss connections that open and close between samples.
 
-按[开发说明](docs/development.md)准备 Linux 构建环境。在仓库根目录执行以下命令。令牌只需在本机示例的两个进程间共享。
+## Try it locally
+
+Prepare a Linux build environment using the [development guide](docs/development.md). Run these commands from the repository root.
 
 ```bash
 make build
@@ -23,28 +23,44 @@ server_pid=$!
 ./example
 ```
 
-打开 [本机页面](http://127.0.0.1:19302/)。示例每秒模拟五个节点，经过真实 HTTP、聚合与 SSE 推送。点击 api-gw 与 svc-01 之间的线可查看两条 TCP 连接。按 Ctrl+C 停止示例，再执行 `kill "$server_pid"` 停止后台服务。
+Open the [local dashboard](http://127.0.0.1:19302/). Five simulated nodes report every second through real HTTP, aggregation and SSE. Select the link between api-gw and svc-01 to see two TCP connections. Stop the example with Ctrl+C, then run `kill "$server_pid"`.
 
-## 在局域网中使用
+## Run on a LAN
 
-Server 需要同目录的 `index.html` 和 `web.js`，每台被观测的主机只需一个 Agent。两侧通过环境变量 `OPENLEPUS_INSIGHT_TOKEN` 提供同一个随机令牌，至少 16 个字符。确保节点名不同、系统时钟同步。下例假设 Server 的局域网地址为 192.168.1.10。
+Keep `index.html` and `web.js` alongside the server. Run one Agent on each monitored host. Supply the same random `OPENLEPUS_INSIGHT_TOKEN` of at least 16 characters to both programs. Use unique node names and synchronized clocks. Replace 192.168.1.10 with the server address.
 
 ```bash
-# Server，在 dist 目录启动
+# Server, from dist/
 ./openlepus-insight-server 192.168.1.10:9301 127.0.0.1:9302
 
-# 第一台和第二台主机分别运行一条命令
+# Run one command per monitored host
 ./openlepus-insight-agent web-01 http://192.168.1.10:9301 '*'
 ./openlepus-insight-agent db-01 http://192.168.1.10:9301 '*'
 ```
 
-星号选择当前网络命名空间中可见的 TCP 连接，也可改为一个对端 IP。监听端口始终按主机上报。首次显示流量需要两次快照。
+The wildcard selects visible TCP connections in the current network namespace. Replace it with a peer IP to filter connections. Listeners are always reported per host. Rates require two snapshots.
 
-**仅限可信测试环境。** 上报使用明文 HTTP 和共享令牌，页面及读取接口没有登录保护。请将管理端口保留在回环地址，跨机通信使用可信隔离网络或受保护隧道。采集结果含进程名和内网地址。没有安装 Agent 的设备无法提供进程归属。
+**Use a trusted test environment.** Reports contain addresses and process names and use plain HTTP with a shared token. Management pages and read endpoints currently lack authentication. Bind management to loopback and use an isolated network or protected tunnel between hosts.
 
-## 项目文档
+## Headless Linux NAS
 
-- [产品需求与验收条件](docs/requirements.md)
-- [设计、接口与统计边界](docs/architecture.md)
-- [构建、测试与性能基线](docs/development.md)
-- [开发交接与待决问题](docs/handoff.md)
+In two terminals under `dist`, set the same random token and run one command in each.
+
+```bash
+./openlepus-insight-server 127.0.0.1:9301 127.0.0.1:9302
+./openlepus-insight-agent home-nas http://127.0.0.1:9301 '*'
+```
+
+From your computer, replace the account and address below and keep the SSH tunnel open.
+
+```bash
+ssh -N -L 127.0.0.1:19302:127.0.0.1:9302 user@192.168.1.10
+```
+
+Open the [dashboard](http://127.0.0.1:19302/) and transfer a file for several seconds to inspect traffic and NAS processes. Install an Agent inside each Linux VM whose processes you need to see.
+
+## Project documentation
+
+- [Architecture and accounting](docs/architecture.md)
+- [Development and benchmarks](docs/development.md)
+- [TCP lifecycle lab results](lab/bpf/README.md)

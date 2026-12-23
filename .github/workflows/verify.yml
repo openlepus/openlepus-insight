@@ -1,0 +1,65 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 15
+    env:
+      MOON_HOME: /opt/moon
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install build tools and extract disposable guest kernels
+        run: |
+          dpkg --add-architecture arm64
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates curl nodejs clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
+          cd /tmp
+          apt-get download linux-image-cloud-amd64
+          kernel=$(dpkg-deb -f linux-image-cloud-amd64*.deb Depends | cut -d' ' -f1)
+          apt-get download "$kernel"
+          dpkg-deb -x "$kernel"_*.deb /tmp/kernel
+          apt-get download linux-image-cloud-arm64:arm64
+          arm_kernel=$(dpkg-deb -f linux-image-cloud-arm64*.deb Depends | cut -d' ' -f1)
+          apt-get download "$arm_kernel:arm64"
+          dpkg-deb -x "$arm_kernel"_*.deb /tmp/arm-kernel
+      - uses: actions/checkout@v4
+      - name: Prepare pinned MoonBit SDK
+        run: |
+          cd /tmp
+          curl --retry 3 -fsSL https://cli.moonbitlang.com/binaries/1.0.0-rc2%2Bca74ebe6d/moonbit-linux-x86_64.tar.gz -o sdk.tar.gz
+          curl --retry 3 -fsSL https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2Bca74ebe6d.tar.gz -o core.tar.gz
+          sha256sum -c <<'SUMS'
+          bfc70b6806cc3f4bee8a15ef5ead4b74f152982801168cee663de4cc77d2d4ca  sdk.tar.gz
+          34512ac4ba2847b4c372424dd068baf82a862a7c103bedac259f5b977cff8b64  core.tar.gz
+          SUMS
+          mkdir -p "$MOON_HOME"
+          tar xzf sdk.tar.gz -C "$MOON_HOME"
+          tar xzf core.tar.gz -C "$MOON_HOME/lib"
+          chmod +x "$MOON_HOME"/bin/*
+          export PATH="$MOON_HOME/bin:$PATH"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+          moon -C "$MOON_HOME/lib/core" bundle --target native,js
+          moon update
+      - name: Check application and build release binaries
+        run: |
+          make test
+          make build
+      - name: Verify TCP accounting in QEMU
+        run: |
+          make -f lab/bpf/Makefile run KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
+            MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
+      - name: Verify ARM64 TCP accounting in QEMU
+        run: |
+          make -f lab/bpf/Makefile run ARCH=arm64 CC=aarch64-linux-gnu-gcc \
+            GUEST_FLAGS="-idirafter /usr/include -L/usr/lib/aarch64-linux-gnu" \
+            QEMU=qemu-system-aarch64 MACHINE="-machine virt -cpu max" CONSOLE=ttyAMA0 \
+            KERNEL="$(echo /tmp/arm-kernel/boot/vmlinuz-*)" \
+            MODULES="/tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
