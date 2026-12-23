@@ -8,7 +8,7 @@ Select a host to see processes and listeners. Select a link to inspect both dire
 
 ![Five simulated nodes with two connections on the selected gateway link](docs/topology.png)
 
-The Agent samples sockets periodically and can miss connections that open and close between samples.
+On Linux 5.15+ the Agent defaults to `OPENLEPUS_INSIGHT_MODE=auto`. It combines socket snapshots with embedded eBPF lifecycle probes when permitted. With insufficient permissions or missing kernel support, it falls back to snapshots and reports why under Agent status. This can miss short connections. Set `native` to skip eBPF or `hybrid` to require it. Upgrade the Server before deploying new Agents.
 
 ## Try it locally
 
@@ -38,7 +38,7 @@ Keep `web.wasm`, `bridge.js` and `style.css` alongside the server. Use a browser
 ./openlepus-insight-agent db-01 http://192.168.1.10:9301 '*'
 ```
 
-The wildcard selects visible TCP connections in the current network namespace. Replace it with a peer IP to filter connections. Listeners are always reported per host. Rates require two snapshots.
+The wildcard selects visible TCP connections in the current network namespace. Replace it with a peer IP to filter connections. Listeners are always reported per host. Existing sockets need two samples. Hybrid can also count connections between samples. A connect or accept actor may differ from the current owner.
 
 **Use a trusted test environment.** Reports contain addresses and process names and use plain HTTP with a shared token. Management pages and read endpoints currently lack authentication. Bind management to loopback and use an isolated network or protected tunnel between hosts.
 

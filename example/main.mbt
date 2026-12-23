@@ -28,6 +28,7 @@ async fn main {
             src
           },
           owner: Some({ pid: 100 + k, start: 1UL, name: procs[k], }),
+          life: None,
           cookie: i.to_uint64(),
           tx: if client {
             tx
@@ -48,6 +49,8 @@ async fn main {
         window: w,
         scan_ms: 31 + k,
         rows: rows[k],
+        report: None,
+        services: None,
         listens: ["\{node}  [0.0.0.0]:\{ports[k]}  \{procs[k]} #\{100+k}"],
       }
       let (r, _) = @http.post(

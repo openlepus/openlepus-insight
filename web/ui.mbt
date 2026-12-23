@@ -160,7 +160,10 @@ fn dashboard() -> Array[Node] {
           cls="trend",
           attrs=[("viewBox", "0 0 590 110"), ("preserveAspectRatio", "none")],
         ),
-        el("div", [], id="agents"),
+        el("details", [
+          el("summary", [Text("Agent 采集状态")], id="health"),
+          el("div", [], id="agents"),
+        ]),
       ]),
       el("section", [
         el("h2", [

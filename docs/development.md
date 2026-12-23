@@ -2,7 +2,7 @@
 
 ## Current application
 
-On Linux, use MoonBit Native and Wasm-GC, a C compiler and Linux UAPI headers. The tested CLI is moon 0.1.20261207 with moonbitlang/async 0.22.11. The first build needs registry access. The current application uses native socket snapshots and runs independently of the guest lab.
+On Linux x86_64 or ARM64, use MoonBit Native and Wasm-GC, GCC, Linux UAPI headers, Clang with BPF support, bpftool and the static development archives for libbpf, libelf and zlib. The tested CLI is moon 0.1.20261207 with moonbitlang/async 0.22.11. The first build needs registry access. Both commands below generate _build/probe/trace.skel.h before compiling the Agent. For private toolchains set CPATH, LIBRARY_PATH, BPFTOOL and BPF_FLAGS. Running the Agent needs no compiler or external BPF object.
 
 ```bash
 moon run build.mbtx -- test
@@ -13,7 +13,7 @@ Checks cover both targets. Release builds place both executables, the web assets
 
 ## TCP lifecycle guest lab
 
-[Evidence and integration limits](../lab/bpf/README.md) accompany the [prototype](../lab/bpf/guest.mbt). It runs as PID 1 with a lab marker in a disposable initramfs. QEMU has no external NIC or host disk. Only the guest brings up its loopback interface, mounts tracefs, loads modules and attaches probes.
+[Evidence and integration limits](../lab/bpf/README.md) accompany the [test harness](../lab/bpf/guest.mbt). It runs as PID 1 with a lab marker in a disposable initramfs. QEMU has no external NIC or host disk. Only the guest brings up its loopback interface, mounts tracefs, loads modules and attaches probes.
 
 Use the pinned SDK and bundled native core from the [verification workflow](../.github/workflows/verify.yml). The build uses Clang with BPF support, bpftool, static libbpf, libelf and zlib development files, cpio, a target C compiler and QEMU. Set MOON_HOME if the SDK lives outside ~/.moon. Supply a trusted target kernel with BTF, tracing, BPF, initramfs and TCP diagnostics. Extract distribution packages into a private directory. Supply matching decompressed inet_diag.ko and tcp_diag.ko via MODULES when modular. Omit MODULES for built-in diagnostics.
 
@@ -32,11 +32,13 @@ ARCH=arm64 CC=aarch64-linux-gnu-gcc \
   KERNEL="$ARM_IMAGE" MODULES="$ARM_MODULES" moon run lab/bpf/guest.mbtx -- run
 ```
 
+For the x86_64 release Agent, run the application build first and add AGENT_LAB=1 to the x86_64 guest command. This includes the executable and matching host glibc libraries. Set CHURN=1 as well for the optional workload comparison. For local KVM use MACHINE="-machine q35,accel=kvm -cpu host". Keep raw serial logs private.
+
 The MBTX script rebuilds each time in an architecture-specific directory. It builds a CO-RE object, embeds the generated skeleton, compiles the MoonBit foreign library and links the Agent's real diagnostic cursor into a static guest init. It checks for INSIGHT_LAB_PASS in .local/bpf/<arch>/serial.log. Missing-target BTF errors are deliberate. A restricted kprobe denial is reported separately from the mandatory successful privileged attachment.
 
 ## Existing verification
 
-1. Ten Native and three Wasm-GC tests cover ownership, dual-stack addressing, single and paired counters, cutoff, conflicts, loopback, reversal, 110 flows, layout, procfs parsing and untrusted labels.
+1. Native and Wasm-GC tests cover lifecycle reconciliation, loss recovery, retry fragments, ownership, dual-stack addressing, single and paired counters, cutoff, conflicts, loopback, reversal, 110 flows, layout, procfs parsing and untrusted labels.
 2. Run the five-node demo. Check nginx and 443 on the gateway, two flows to svc-01 on 8080 with changing rates, and postgres on 5432 via narrow-screen selection of store-db. See [host](node.png) and [mobile](mobile.png).
 3. The existing isolated two-node test needs unprivileged user and network namespaces, veth, unshare, /usr/bin/ip, curl and jq. The final command should return true.
 
@@ -56,7 +58,7 @@ sed -n 's/^data: //p' /tmp/insight-lab-output.txt | jq -se '
 
 Two Agents, one Server and an SSE client observe real TCP over veth. Twelve rounds yield 30 MiB raw and 15 MiB unique. They share a kernel and /proc.
 
-## Existing load baseline
+## Historical snapshot Server baseline
 
 From dist/ start the local Server as in the README and run ./bench with the same token. Keep ports 19301 and 19302 free of unrelated workloads and stop example and other Agents. Synthetic endpoints submit concurrent reports through the real Server. The benchmark verifies SSE window, hosts, connection count and bytes.
 

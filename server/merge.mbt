@@ -1,8 +1,5 @@
 ///|
-struct Side {
-  node : String
-  row : @wire.Row
-}
+type Side = @wire.Observation
 
 ///|
 struct Pair {
@@ -15,7 +12,11 @@ struct Pair {
 fn name(s : Side) -> String {
   let proc = match s.row.owner {
     Some(o) => "\{o.name} #\{o.pid}"
-    None => "?"
+    None =>
+      match s.row.life {
+        Some(l) if l.actor is Some(o) => "\{o.name} #\{o.pid} (\{l.role})"
+        _ => "?"
+      }
   }
   "\{s.node} · \{proc} · \{s.row.src}"
 }
@@ -29,6 +30,7 @@ fn loopback(s : String) -> Bool {
 fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
   let index : Map[(String, String, String), Pair] = Map([])
   let nodes = []
+  let ambiguous : Array[Side] = []
   let hosts : Array[@wire.Host] = []
   let groups : Groups = Map([])
   let listeners = []
@@ -57,6 +59,12 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
         (!left && g.r is Some(_)) {
         g.conflict = true
       }
+      if left && g.l is Some(previous) {
+        ambiguous.push(previous)
+      }
+      if !left && g.r is Some(previous) {
+        ambiguous.push(previous)
+      }
       if left {
         g.l = Some({ node, row, })
       } else {
@@ -71,7 +79,21 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
   let mut unique = 0UL
   let edges : Array[@wire.Edge] = []
   for _, g in index {
+    if g.l is Some(a) &&
+      g.r is Some(b) &&
+      a.row.life is Some(x) &&
+      b.row.life is Some(y) &&
+      x.role != "unknown" &&
+      x.role == y.role {
+      g.conflict = true
+    }
     if g.conflict {
+      if g.l is Some(a) {
+        ambiguous.push(a)
+      }
+      if g.r is Some(b) {
+        ambiguous.push(b)
+      }
       conflicts += 1
       continue
     }
@@ -85,7 +107,9 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
         unique += a.row.tx + b.row.tx
         edges.push({
           a: name(a),
+          first: a.row.life,
           b: name(b),
+          second: b.row.life,
           ab: a.row.tx,
           ba: b.row.tx,
           status: if diff {
@@ -101,7 +125,9 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
         unique += a.row.tx + a.row.rx
         edges.push({
           a: name(a),
+          first: a.row.life,
           b: a.row.dst,
+          second: None,
           ab: a.row.tx,
           ba: a.row.rx,
           status: "single",
@@ -123,6 +149,8 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
   // Only trim the live preview after computing the totals.
   {
     window,
+    agents: [],
+    ambiguous,
     hosts,
     links: topology(groups),
     nodes,
@@ -139,38 +167,4 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
       edges
     },
   }
-}
-
-///|
-struct Store {
-  mut closed_window : UInt64
-  pending : Map[UInt64, Map[String, @wire.Batch]]
-  mut data : String
-}
-
-///|
-fn Store::add(self : Store, batch : @wire.Batch, now : UInt64) -> Int32 {
-  let w = batch.window
-  if batch.node == "" ||
-    batch.node.length() > 100 ||
-    batch.rows.length() > 20000 {
-    return 400
-  }
-  if w <= self.closed_window ||
-    w > now / 1000UL + 1UL ||
-    w < (now - 650UL) / 1000UL + 1UL {
-    return 409
-  }
-  if !self.pending.contains(w) {
-    self.pending[w] = Map([])
-  }
-  let buf = self.pending[w]
-  if buf.get(batch.node) is Some(old) {
-    return if old == batch { 200 } else { 409 }
-  }
-  if buf.length() >= 128 {
-    return 429
-  }
-  buf[batch.node] = batch
-  200
 }

@@ -10,6 +10,8 @@ test "loopback, adjacent peers and separate components fit the diagram" {
     flows: [],
   }
   let f : @wire.Frame = {
+    agents: [],
+    ambiguous: [],
     window: 1UL,
     nodes: [],
     listeners: [],

@@ -10,6 +10,8 @@ fn host(b : @wire.Batch) -> @wire.Host {
   for r in b.rows {
     if r.owner is Some(o) {
       processes[process(o)] = true
+    } else if r.life is Some(l) && l.actor is Some(actor) {
+      processes[process(actor) + " (" + l.role + ")"] = true
     }
   }
   // Preserve the v1 Agent wire format: node, endpoint, and owners separated by two spaces.
@@ -52,7 +54,15 @@ fn connect(
   }
   groups[key].push(
     if flip {
-      { ..e, a: e.b, b: e.a, ab: e.ba, ba: e.ab, }
+      {
+        ..e,
+        first: e.second,
+        second: e.first,
+        a: e.b,
+        b: e.a,
+        ab: e.ba,
+        ba: e.ab,
+      }
     } else {
       e
     },

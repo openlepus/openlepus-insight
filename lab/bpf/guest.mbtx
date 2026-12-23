@@ -1,6 +1,7 @@
 ----
 import {
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/async@0.22.11/shell",
 }
 ----
@@ -47,7 +48,7 @@ async fn main {
         "-I/usr/include/" + triplet.stdout().trim().to_owned(),
       ),
       "-c",
-      "lab/bpf/trace.bpf.c",
+      "agent/bpf/trace.bpf.c",
       "-o",
       out + "/trace.bpf.o",
     ],
@@ -60,7 +61,7 @@ async fn main {
   let moonc = home + "/bin/moonc"
   Cmd(moonc, [
     "build-package",
-    "lab/bpf/libbpf/binding.mbt",
+    "agent/libbpf/binding.mbt",
     "-pkg",
     "libbpf",
     "-target",
@@ -106,10 +107,11 @@ async fn main {
       "-ffunction-sections",
       "-fdata-sections",
       "-I" + out,
+      "-Iagent/bpf",
       "-I" + home + "/include",
       ..flags("GUEST_FLAGS", ""),
       "lab/bpf/guest.c",
-      "lab/bpf/libbpf/stub.c",
+      "agent/libbpf/stub.c",
       "agent/linux.c",
       out + "/lab.c",
       "-Wl,--gc-sections",
@@ -129,6 +131,26 @@ async fn main {
   Cmd("cp", [out + "/init", root + "/"]).run()
   Cmd("touch", [root + "/insight-lab"]).run()
   let files = ["init", "insight-lab"]
+  if env("AGENT_LAB", "") == "1" {
+    guard arch == "x86" else { fail("agent lab needs x86_64") }
+    Cmd("cp", ["dist/openlepus-insight-agent", root + "/agent"]).run()
+    files.push("agent")
+    if env("CHURN", "") == "1" {
+      Cmd("touch", [root + "/bench"]).run()
+      files.push("bench")
+    }
+    Cmd("mkdir", ["-p", root + "/lib64"]).run()
+    files.push("lib64")
+    for name in ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"] {
+      let from = if Cmd("test", ["-f", "/lib64/" + name]).status() == 0 {
+        "/lib64/"
+      } else {
+        "/lib/x86_64-linux-gnu/"
+      }
+      Cmd("cp", ["-L", from + name, root + "/lib64/"]).run()
+      files.push("lib64/" + name)
+    }
+  }
   for pattern in flags("MODULES", "") {
     let paths = @shell.glob(pattern)
     guard paths is [path] else { fail("expected one module for " + pattern) }
@@ -193,4 +215,77 @@ async fn main {
     fail("guest failed")
   }
   Cmd("grep", ["-q", "^INSIGHT_LAB_PASS", log]).run()
+  if env("AGENT_LAB", "") == "1" {
+    let output = Cmd("cat", [log]).output()
+    output.check()
+    verify_agent(output.stdout())
+  }
+}
+
+///|
+fn verify_agent(serial : String) -> Unit raise {
+  let mut verified = 0
+  for line in serial.split("\n") {
+    if !line.has_prefix("mode=") || !line.contains(" second=") {
+      continue
+    }
+    let first = line.find("{").unwrap()
+    let data = @json.parse(line[first:])
+    let meta = field(data, "report").unwrap()
+    guard field(data, "rows") is Some(Array(rows)) else { fail("missing rows") }
+    if line.has_prefix("mode=hybrid") {
+      guard field(meta, "mode") == Some(Json::string("hybrid")) &&
+        field(meta, "lost") == Some(Json::string("0")) &&
+        field(meta, "failed") == Some(Json::string("0")) else {
+        fail("hybrid quality")
+      }
+      for
+        target in [
+          ("[127.0.0.1]:18102", "2048", "4096", false),
+          ("[::1]:18112", "512", "1024", false),
+          ("[127.0.0.1]:18122", "512", "1024", true),
+        ] {
+        for side in ["src", "dst"] {
+          let selected = rows.filter(r => {
+            field(r, side) == Some(Json::string(target.0))
+          })
+          guard selected is [row] else {
+            fail("missing or duplicate " + target.0)
+          }
+          let life = field(row, "life").unwrap()
+          guard field(row, "tx") ==
+            Some(Json::string(if side == "src" { target.1 } else { target.2 })) &&
+            field(row, "rx") ==
+            Some(Json::string(if side == "src" { target.2 } else { target.1 })) &&
+            field(life, "closed") == Some(Json::boolean(true)) &&
+            field(life, "reset") == Some(Json::boolean(target.3)) &&
+            field(life, "actor") is Some(_) else {
+            fail("incorrect terminal " + target.0)
+          }
+        }
+      }
+    } else {
+      guard field(meta, "mode") == Some(Json::string("native")) &&
+        rows.is_empty() else {
+        fail("native short connection")
+      }
+      if line.has_prefix("mode=auto") &&
+        field(meta, "reason") == Some(Json::string("")) {
+        fail("missing fallback reason")
+      }
+    }
+    verified += 1
+  }
+  if verified != 3 {
+    fail("missing Agent verification output")
+  }
+}
+
+///|
+fn field(data : Json, key : String) -> Json? {
+  if data is Object(fields) {
+    fields.get(key)
+  } else {
+    None
+  }
 }
