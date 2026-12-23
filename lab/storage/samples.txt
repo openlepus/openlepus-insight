@@ -1,0 +1,68 @@
+load ram flows=10000 relations=1000 slots=1800 rolls=60 wall_us=102703 cpu_us=101544 peak_kib=148248 roll_p50_us=67 roll_p95_us=100 roll_writes=0
+query 0 n=5400 digest=4474544752833756919 p50_us=96 p95_us=155
+query 1 n=150 digest=9901972421544587367 p50_us=4037 p95_us=5123
+query 2 n=20 digest=2609517347462718661 p50_us=5552 p95_us=7506
+query 3 n=400 digest=1126959742399661700 p50_us=1 p95_us=1
+query 4 n=6 digest=69443154704202648 p50_us=47 p95_us=59
+done ram reopen_all_us=40 peak_kib=148632 writes=0
+_build/native/release/build/ram/ram.exe bytes=536232
+load duckdb flows=10000 relations=1000 slots=1800 rolls=60 wall_us=12965006 cpu_us=5315114 peak_kib=117140 roll_p50_us=12014 roll_p95_us=15063 roll_writes=37539840
+query 0 n=5400 digest=4474544752833756919 p50_us=23556 p95_us=29054
+query 1 n=150 digest=9901972421544587367 p50_us=20363 p95_us=24634
+query 2 n=20 digest=2609517347462718661 p50_us=18865 p95_us=20052
+query 3 n=400 digest=1126959742399661700 p50_us=1939 p95_us=2096
+query 4 n=6 digest=69443154704202648 p50_us=10538 p95_us=12316
+done duckdb reopen_all_us=105581 peak_kib=118404 writes=369537024
+duck.db bytes=35926016
+_build/native/release/build/duck/duck.exe bytes=664328
+load sqlite flows=10000 relations=1000 slots=1800 rolls=60 wall_us=12980644 cpu_us=10935570 peak_kib=39652 roll_p50_us=21021 roll_p95_us=38113 roll_writes=72552448
+query 0 n=5400 digest=4474544752833756919 p50_us=74391 p95_us=91079
+query 1 n=150 digest=9901972421544587367 p50_us=70529 p95_us=78832
+query 2 n=20 digest=2609517347462718661 p50_us=681878 p95_us=827839
+query 3 n=400 digest=1126959742399661700 p50_us=39 p95_us=76
+query 4 n=6 digest=69443154704202648 p50_us=327571 p95_us=348534
+done sqlite reopen_all_us=1236124 peak_kib=77400 writes=1507270656
+lite.db bytes=134680576
+_build/native/release/build/lite/lite.exe bytes=1778280
+load blocks flows=10000 relations=1000 slots=1800 rolls=60 wall_us=1925372 cpu_us=1063630 peak_kib=38584 roll_p50_us=1576 roll_p95_us=36060 roll_writes=40878080
+query 0 n=5400 digest=4474544752833756919 p50_us=21762 p95_us=23088
+query 1 n=150 digest=9901972421544587367 p50_us=26440 p95_us=30373
+query 2 n=20 digest=2609517347462718661 p50_us=27198 p95_us=29260
+query 3 n=400 digest=1126959742399661700 p50_us=155 p95_us=183
+query 4 n=6 digest=69443154704202648 p50_us=297 p95_us=346
+done blocks reopen_all_us=77713 peak_kib=38840 writes=350101504
+blocks.db bytes=133718016
+_build/native/release/build/blocks/blocks.exe bytes=1793144
+all results agree
+load ram flows=0 relations=200 slots=10080 rolls=60 wall_us=47145 cpu_us=46150 peak_kib=76056 roll_p50_us=2 roll_p95_us=4 roll_writes=0
+query 0 n=30240 digest=1659226684650796509 p50_us=431 p95_us=669
+query 1 n=30 digest=1349137718943041399 p50_us=4760 p95_us=5204
+query 2 n=20 digest=18396865736160468063 p50_us=6927 p95_us=7144
+query 4 n=6 digest=77776572920163666 p50_us=54 p95_us=73
+done ram reopen_all_us=172 peak_kib=77080 writes=0
+_build/native/release/build/ram/ram.exe bytes=536232
+load duckdb flows=0 relations=200 slots=10080 rolls=60 wall_us=60661114 cpu_us=17652160 peak_kib=77456 roll_p50_us=8179 roll_p95_us=12000 roll_writes=5738496
+query 0 n=30240 digest=1659226684650796509 p50_us=65182 p95_us=73512
+query 1 n=30 digest=1349137718943041399 p50_us=21759 p95_us=37217
+query 2 n=20 digest=18396865736160468063 p50_us=21053 p95_us=34304
+query 4 n=6 digest=77776572920163666 p50_us=10090 p95_us=14585
+done duckdb reopen_all_us=166908 peak_kib=77456 writes=915734528
+duck.db bytes=15478784
+_build/native/release/build/duck/duck.exe bytes=664328
+load sqlite flows=0 relations=200 slots=10080 rolls=60 wall_us=20484140 cpu_us=12532347 peak_kib=39592 roll_p50_us=1285 roll_p95_us=4556 roll_writes=11141120
+query 0 n=30240 digest=1659226684650796509 p50_us=112125 p95_us=132306
+query 1 n=30 digest=1349137718943041399 p50_us=119515 p95_us=194877
+query 2 n=20 digest=18396865736160468063 p50_us=1094231 p95_us=2082242
+query 4 n=6 digest=77776572920163666 p50_us=181630 p95_us=226845
+done sqlite reopen_all_us=1502223 peak_kib=81784 writes=2912677888
+lite.db bytes=76324864
+_build/native/release/build/lite/lite.exe bytes=1778280
+load blocks flows=0 relations=200 slots=10080 rolls=60 wall_us=1779628 cpu_us=1061059 peak_kib=37036 roll_p50_us=97 roll_p95_us=219 roll_writes=1957888
+query 0 n=30240 digest=1659226684650796509 p50_us=34581 p95_us=43809
+query 1 n=30 digest=1349137718943041399 p50_us=43483 p95_us=49763
+query 2 n=20 digest=18396865736160468063 p50_us=40339 p95_us=47110
+query 4 n=6 digest=77776572920163666 p50_us=1510 p95_us=2383
+done blocks reopen_all_us=117595 peak_kib=38224 writes=333701120
+blocks.db bytes=88506368
+_build/native/release/build/blocks/blocks.exe bytes=1793144
+all results agree

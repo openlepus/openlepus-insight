@@ -1,0 +1,7 @@
+import {
+  "openlepus/storage_lab/model",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "+native"

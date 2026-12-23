@@ -1,0 +1,9 @@
+import {
+  "openlepus/storage_lab/model",
+  "moonbitstack/moonsqlite",
+  "moonbitstack/moondb",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "+native"

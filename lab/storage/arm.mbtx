@@ -1,0 +1,98 @@
+----
+import {
+  "moonbitlang/async@0.22.11/shell",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+using @shell {type Cmd}
+
+///|
+/// Run after the native release build with the target libraries and headers.
+async fn main {
+  guard @env.args() is [_, dir] else { fail("arm.mbtx -- EMPTY_DIRECTORY") }
+  Cmd("mkdir", [dir]).run()
+  let home = @env.get_env_var("MOON_HOME").unwrap_or(
+    @env.get_env_var("HOME").unwrap() + "/.moon",
+  )
+  let cc = @env.get_env_var("CC").unwrap_or("aarch64-linux-gnu-gcc")
+  let flags = @env.get_env_var("ARM_FLAGS")
+    .unwrap_or("")
+    .split(" ")
+    .filter(s => !s.is_empty())
+    .map(s => s.to_owned())
+    .collect()
+  let qemu = @env.get_env_var("QEMU").unwrap_or("qemu-aarch64")
+  let prefix = @env.get_env_var("ARM_ROOT").unwrap()
+  let libs = @env.get_env_var("ARM_LIB").unwrap()
+  let sqlite = ".mooncakes/moonbitstack/moonsqlite/src/sqlite/"
+  Cmd(
+    cc,
+    [..flags, "-O2", "-c", sqlite + "sqlite3.c", "-o", dir + "/sqlite3.o"],
+  ).run()
+  let mut reference = []
+  for name in ["ram", "duck", "lite", "blocks"] {
+    let exe = dir + "/" + name
+    let adapter = match name {
+      "lite" | "blocks" => [sqlite + "stub.c", dir + "/sqlite3.o"]
+      "duck" => [".mooncakes/f4ah6o/duckdb/src/duckdb_native.c", "-lduckdb"]
+      _ => []
+    }
+    Cmd(
+      cc,
+      [
+        ..flags,
+        "-I" + home + "/include",
+        "-I" + libs,
+        "-L" + libs,
+        "-O2",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fwrapv",
+        "-fno-strict-aliasing",
+        "_build/native/release/build/" + name + "/" + name + ".c",
+        "model/measure.c",
+        home + "/lib/runtime/runtime.c",
+        home + "/lib/runtime/utf.c",
+        home + "/lib/runtime/env.c",
+        home + "/lib/runtime/backtrace.c",
+        ..adapter,
+        "-Wl,--gc-sections",
+        "-lm",
+        "-o",
+        exe,
+      ],
+    ).run()
+    let log = Cmd(qemu, [
+      "-L",
+      prefix,
+      "-E",
+      "LD_LIBRARY_PATH=" + libs,
+      exe,
+      exe + ".db",
+      "20",
+      "10",
+      "4",
+      "2",
+      "300",
+    ]).output()
+    if !log.stderr().is_empty() {
+      println(log.stderr())
+    }
+    log.check()
+    println(log.stdout())
+    let keys = log
+      .stdout()
+      .split("\n")
+      .filter(s => s.has_prefix("query "))
+      .map(s => s.split(" p50_us=").next().unwrap().to_owned())
+      .collect()
+    if name == "ram" {
+      reference = keys
+    }
+    guard keys.length() == 5 && keys == reference else {
+      fail("ARM64 result mismatch")
+    }
+  }
+}
