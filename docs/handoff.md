@@ -1,28 +1,47 @@
-# 开发交接
+# Milestone 1 handoff
 
-## 从这里继续
+Start with [requirements](requirements.md), [architecture](architecture.md), [development](development.md) and the [Insight project](https://github.com/orgs/openlepus/projects/4). This independent product ships separately from OpenLepus OS. Keep the product overview focused on network workflows. User-facing setup still uses OPENLEPUS_INSIGHT_TOKEN. Update Server and web assets together. The management interface currently lacks login.
 
-先读[需求与验收条件](requirements.md)，再看[统计边界](architecture.md)和[验证记录](development.md)。仓库本身包含当前产品代码、测试、模拟器与文档，无需其他项目或先前会话。
+## Milestone 1 review
 
-- 产品名称为 OpenLepus Insight，仓库为 openlepus/openlepus-insight。它与 OpenLepus OS 独立部署、独立发布。对外介绍聚焦用户场景和网络能力，语言与工具链只出现在开发资料和必要的构建文件中。
-- 服务程序为 openlepus-insight-server、openlepus-insight-agent。启动前设置 OPENLEPUS_INSIGHT_TOKEN。部署时保持报告协议兼容，Server 与页面资产一起更新。
-- 以当前代码和需求文档的首版验收表为基线。候选方向尚未排期。当前不做容器编排环境、自动封禁或硬件依赖。
-- 已有真实 Linux TCP 实验，但两端仍共享宿主机内核和 /proc。模拟五节点页面及四十节点负载均不能替代跨物理主机验证。
-- 新仓库尚未确定对外发布许可证。licenses/ 保留依赖的许可文本。
+[Issue 1](https://github.com/openlepus/openlepus-insight/issues/1) covers the isolated [guest lab](../lab/bpf/Makefile). The Agent still uses snapshots. No deployment or change to the report protocol is part of this milestone.
 
-## 建议优先讨论的下一步
+| Guest kernel | x86_64 KVM | ARM64 QEMU emulation | UID 0 restricted to CAP_BPF + CAP_PERFMON |
+| --- | --- | --- | --- |
+| Ubuntu 5.15.0-217-generic | Pass | Pass | Attach succeeded on both |
+| Debian 6.1.0-50-cloud | Pass | Pass | kprobe attach denied on both (EACCES) |
+| Alpine 6.6.142-0-virt | Pass | Pass | Attach succeeded on both |
+| Debian 6.12.117+deb13-cloud | Pass | Pass | kprobe attach denied on both (EACCES) |
 
-完整快照易于重连和核对，但每个浏览器每秒都收到所有连接明细。先在现有基准上记录每窗字节数、并发订阅开销和窗口到达延迟，再决定是否拆分摘要和按需明细。避免用排行榜替代完整拓扑。选中节点或链路后，应能核对明细的窗口与摘要一致，切换选择和重连不能串数据。
+Pass requires privileged CO-RE load and attachment, real TCP, correct observations, cleanup and expected negative tests. The restricted probe records kernel-dependent policy separately. UID 65534 could not create the ring map. A deliberately unavailable target BTF path failed relocation with ENOENT. This simulates missing input on BTF-enabled guests. Reproduce with the [guest instructions](development.md#milestone-1-guest-lab). Local tools used Clang 23, libbpf 1.1.2 and the pinned MoonBit SDK. Use BPF ISA v2. ARM64 5.15 rejected newer atomic fetch-add instructions with error 524.
 
-另一个独立方向是降低 Agent 每秒遍历 /proc 的成本。缓存需要复核进程启动时间、持有者变化和 Socket 生命周期。优化前后都要跑真实双节点测试，避免用丢失归属换取低耗时。
+### Observations
 
-## 入口
+- Each run used two IPv4 loopback connections with separate client and accepting processes. Both transferred 4,096 bytes to the server and 2,048 back. Four establishment transitions and four terminal samples matched PIDs and reversed ports. No reported drops occurred during these transfers. With a single owner slot, one additional transfer produced exactly one failed insertion.
+- For the first connection, the existing Agent INET_DIAG cursor read 1,024 received bytes. The accepted socket's cookie matched the terminal event. The [MoonBit delta](../lab/bpf/accounting.mbt) charged the remaining 3,072 bytes. Replaying the terminal value and the stale baseline charged zero.
+- The second connection closed without any diagnostic snapshot. Both cookies were zero on the tested guests. The guest-only probe follows the socket pointer during its lifetime and deletes the entry at destruction. Production needs an instance ID independent of raw pointers and lazy cookies.
+- Reading skc_num only at destruction lost the local port. Capture ports on departure from ESTABLISHED. In these orderly exchanges the raw active TX/RX counters were 4,098/2,049 and passive counters 2,049/4,097. The fixture accounts for SYN and FIN sequence space using its known handshake. Do not generalize the offsets to resets, half-closes or arbitrary TCP paths.
+- The existing namespace lab passed twelve real transfers, 30 MiB raw and 15 MiB unique. Its two nodes share a host kernel and /proc. The eBPF guest tests use one isolated kernel per run. Neither setup measures physical system performance.
 
-| 工作 | 文件 |
+### Review before Milestone 2
+
+Confirm the hybrid direction with the maintainer. The probe is scoped to a disposable guest and uses global tracing there. Production integration still needs network namespace filtering, IPv6, PID and tuple reuse, owner changes, RST and delayed destruction handling, bounded continuous consumption, ring saturation and recovery. Detect actual attach permissions rather than granting broad capabilities on failure. Real hardware, minimum service privileges and capacity budgets remain unverified. The repository distribution license is pending. Review dependency notices in licenses/ and the kernel program's license declaration before distribution.
+
+## Subsequent work
+
+1. **Hybrid Agent**. Reconcile native and enhanced events, identity and timing, short-flow accounting, loss reports and automatic fallback. Compare ownership against full /proc scans.
+2. **Transport and performance**. Preserve JSON compatibility. Measure upload bytes, fragmentation, concurrent subscriptions and recovery before introducing compression or deltas.
+3. **Server and history**. Verify both directions across hosts and services. Keep 30 minutes of second-level aggregates and five minutes of details. Expose short-flow budget degradation and verify aggregate conservation.
+4. **Web UI**. Implement both topologies, ranking, filters, time navigation, Agent quality and on-demand details. Avoid mixing selection or window generations. P1 duration, cumulative traffic and TCP diagnostics can ship separately.
+5. **Delivery**. Check login, least privilege, both architectures, upgrades, independent physical hosts and endurance. Record physical results separately from simulation.
+
+## Entry points
+
+| Area | Files |
 | --- | --- |
-| 采集调度和快照 | agent/main.mbt、agent/collector.mbt、agent/linux.c |
-| 接收、窗口和连接去重 | server/main.mbt、server/merge.mbt |
-| 拓扑汇总和数据模型 | server/topology.mbt、wire/types.mbt |
-| 页面和交互 | web/index.html、web/main.mbt、web/layout.mbt、web/topology.mbt |
-| 示例与负载 | example/main.mbt、bench/main.mbt、lab/verify.c |
-| 本地验证 | make test、make build、make lab |
+| Sampling and Linux adapters | agent/main.mbt, agent/collector.mbt, agent/linux.c |
+| Prototype | lab/bpf/guest.c, lab/bpf/trace.bpf.c, lab/bpf/accounting.mbt |
+| Ingest, windows and deduplication | server/main.mbt, server/merge.mbt |
+| Topology and protocol | server/topology.mbt, wire/types.mbt |
+| Browser | web/index.html, web/main.mbt, web/layout.mbt, web/topology.mbt |
+| Demo and load | example/main.mbt, bench/main.mbt, lab/verify.c |

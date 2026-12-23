@@ -1,40 +1,73 @@
-# OpenLepus Insight 产品需求
+# Product scope and acceptance
 
-## 产品目标
+Insight is an independent TCP monitor for Linux servers in small businesses and homelabs. A single Server combines Agent observations without special switches or routers. Operators should be able to follow a traffic peak from the host map to a process, service and individual connection. The next release is provisionally called v0.2. P0 is core scope. P1 enhancements may ship separately. See the [current baseline](#current-baseline) for shipped behavior.
 
-面向维护局域网、独立 Linux 服务器和虚拟机的用户。用户应当能从一张实时网络图定位高流量链路，并在同一页面查清两端业务进程和端口。产品独立安装、运行和发布，使用普通路由器也能工作。与其他 OpenLepus 产品的集成是可选扩展。
+## Decisions
 
-## 已确认的首版范围
-
-| 编号 | 用户需求 | 验收条件 | 当前状态 |
-| --- | --- | --- | --- |
-| R1 | 多节点持续采集 | 至少两个独立 Agent 向一个 Server 持续上报。首次两次快照后每秒可见新窗口，节点停止后不再沿用旧流量 | 已在隔离网络验证，待独立物理机复核 |
-| R2 | 端口与进程归属 | 展示节点、IP、端口、进程名、PID 和监听端口。不能确认归属时显示未知，不能虚构对端进程 | 已实现，受系统权限限制 |
-| R3 | 跨节点进程通信 | 同一窗口内的正反向 TCP 端点能关联到两个进程。不同客户端端口连接同一服务应保留独立明细。相同 PID 或 Cookie 不能导致跨节点误匹配 | 已实现，要求地址可直接对应 |
-| R4 | 流量去重 | A 发送 1 MiB，B 回传 256 KiB。双端原始值为 2.5 MiB，链路总量为 1.25 MiB。相同报告重放不增加字节。保留两个方向，标明单侧和计数差异 | 已验证稳定连接 |
-| R5 | 实时拓扑 | 一对节点聚成一条链路，保留全部有效连接。流量变化更新标签和线宽，拓扑结构不变时节点保持位置。孤立上报节点仍可选择 | 已实现 |
-| R6 | 节点与链路详情 | 点击节点显示相关 TCP 进程和监听端口。点击链路可查看所有连接的双方 IP、端口、进程、PID 及双向速率。超过 100 条仍可通过链路分页查询 | 已实现 |
-| R7 | 实时刷新 | SSE 刷新保持选择，缺报显示暂无数据，恢复后继续显示，断开自动重连。保留最近 60 窗趋势、流量前 100 和采集差异指标，窄屏可通过列表选择 | 已实现 |
-| R8 | 可独立验证 | 支持无额外设备的模拟体验、真实 TCP 双节点校验，以及多档负载下的上报与 SSE 延迟测量。报告区分模拟负载和真实流量 | 已实现 |
-
-### 边界与口径
-
-- 核心范围是当前网络命名空间的 TCP 长连接和监听端口。进程列表覆盖网络相关的可见持有者。短连接、权限不足、共享描述符和时钟偏移可能造成漏计或未知归属。
-- 全局通信量按连接去重。设备各自看到的发送、接收仍有独立意义。不能用全局统计替代物理网卡线速，也不能把计数偏差直接判为故障或攻击。
-- 首版不要求 Docker、Kubernetes、UDP、多层隧道、NAT 穿透关联或全网抓包。没有要求交换机、路由器安装专用组件。无法观测两端都没有采集点的普通主机间通信。
-- 当前为只读观测。主动阻断、自动修改网络策略及攻击识别不属于本次交付。
-
-## 后续讨论过的方向
-
-以下为候选工作，尚未确定优先级、交付日期或性能承诺。
-
-| 方向 | 目标与可验证结果 |
+| ID | Scope |
 | --- | --- |
-| 按需订阅 | 默认只发送拓扑和汇总，选中对象才获取明细。切换对象后停止旧订阅，重连恢复当前选择，核对相同负载下的每秒字节数 |
-| 降低采集与上报成本 | 缓存连接归属并校验进程身份。探索新增、变更、关闭、心跳与周期全量同步，丢失增量后可恢复一致状态 |
-| 历史与诊断 | 查询最近 5～30 分钟的节点、链路和进程变化。明确迟到修订、缺失区间、数据保留时长和存储开销 |
-| 部署可靠性 | 跨物理机验证时钟偏差、断网重连、长时运行、多浏览器负载。评估传输加密、独立节点凭证和管理端访问控制 |
-| 补齐观测盲区 | 可选事件采集补足短连接。可选网关设备表、地址租约与连接跟踪信息支持无 Agent 设备，区分推断和已证实的关系 |
-| 风险识别 | 先积累正常通信基线，再评估新连接关系、端口变化和异常流量提示，提供依据并记录误报 |
+| D01 | Linux 5.15+ on physical hosts and VMs. Both x86_64 and ARM64 are release targets. Observe TCP in the Agent's network namespace. |
+| D02 | Show observed private and public peers without Agents. Allow hiding them. Mark remote ownership unknown. Two unmonitored endpoints are invisible. |
+| D03 | Retain global, host, process, host-link, process-link and service-port aggregates every second for 30 minutes. Keep individual connections at one-second resolution for five minutes. Share one timeline across views. |
+| D04 | Server restarts may discard history. Show the available interval and gaps. |
+| D05 | Require basic login for all management data including snapshots, streaming and history. Authenticate Agent uploads separately. Defer account and role administration. |
+| D06 | Filter live and past traffic by observed service. After individual flows expire, preserve the client hosts, process instances, directional bytes and counts for each confirmed server port. |
+| D07 | Introduce hybrid eBPF collection with automatic detection and native snapshot fallback. Expose actual capabilities, degradation reasons and loss per Agent. |
+| D08 | Keep all successfully captured short connections for five minutes by default. Only degrade detail retention when an explicit resource budget is exceeded. Show cause, affected time and coverage. Include captured bytes and counts in 30-minute aggregates. |
 
-扩展时保留独立部署能力。设备清单、代理连接和地址转换需要额外证据，不得仅凭地址相似就合并流量。
+## User scenarios
+
+- A small business operator selects a database traffic peak ten minutes ago, then traces both directions and connection counts to the responsible application process. The process may have exited. Details have expired but the aggregate relationship remains.
+- A developer follows a Java connection pool to PostgreSQL. Three minutes later, the historical list distinguishes client ports and both PIDs even for closed connections.
+- A homelab owner installs one Agent on a Linux NAS. Show PC uploads and outbound backups separately, identify the NAS process and allow public peers to be hidden. Draw only observed relationships.
+
+## P0 workflows
+
+Use the overview to enter topology, hosts, processes, connections and Agent management. Preserve time when moving from rankings into details.
+
+| ID | Area | Acceptance |
+| --- | --- | --- |
+| F01 | Overview | Show enrolled and reporting hosts, active connections and links, network processes, deduplicated traffic, trends, rankings, collection health and update time for the same window. |
+| F02 | Host topology | Default to hosts with names, addresses, state, rates and counts. Combine each pair into one link with direction, both rates, total, count and observation status. Keep isolated reporting hosts selectable. |
+| F03 | Process topology | Switch to all processes grouped by host, expand one host or focus on direct peers of a process. Distinguish namesakes, reused PIDs and identical PIDs on different hosts. |
+| F04 | Interaction | Support zoom, pan, drag, layout, search, highlight and drill-down. Preserve positions, viewport, filters and selection on refresh. Restore the selected view on reconnect. |
+| F05 | Host details | Show identity, Agent status, last report, traffic history, peers and their rates, network processes with PID, rates and counts, and listeners with address, port, protocol and ownership. |
+| F06 | Process details | Show host, instance, name, PID, listeners, both trends, connection and peer counts. Sort, filter and navigate by peer host, process or port. Trace clients from a service. |
+| F07 | Connections | Both link levels expose totals, trends, counts and observation quality. List both addresses, ports, owners, PIDs, TCP state and rates. Sort, filter and page through all flows beyond the first 100. |
+| F08 | Rankings | Rank hosts, processes, both link types and flows by TX, RX, total and applicable counts. Navigate to matches. Filter by name, IP, PID, port, rates and observation or Agent state. Clearing filters restores all results. Keep topology independent of ranking limits. |
+| F09 | Agents | Show identity, address, version, last success, scan duration and volume. Distinguish delayed, offline, impaired and recovered reporting. Never carry forward stale rates. Isolate failures by node. |
+| F10 | Access | Block unauthenticated reads and subscriptions. Keep credentials in controlled configuration, support transport protection and exclude packet bodies. |
+| F11 | TCP lifecycle | Capture connect, accept, close and connections entirely between samples in enhanced mode. Charge overlapping observations once. Separate end-of-window activity from closures during the window. |
+| F12 | Quality | Distinguish unavailable features, missed events, budget degradation and normal expiry. Show incomplete coverage live and in history. Resume complete retention for new windows automatically when capacity recovers. |
+
+### P0 history and accounting
+
+- Offer 1, 5, 15 and 30 minute ranges. Keep the same second across topology, rankings and details. Continue sampling while viewing history. Return to live in one action. Zooming must preserve a one-second peak.
+- Expire 1,800 aggregate and 300 detail slots by time. Distinguish zero, unobserved, missed and expired data. Never substitute current values for a past gap.
+- At ten minutes, filter db-01:5432 and exclude traffic to 5433 on the same machine. Leave service role unknown without evidence. Port magnitude alone is insufficient.
+- Replay several connections opened and closed between snapshots. At three minutes check each captured flow, at ten minutes check counts and bytes. Under D08 show missing detail explicitly.
+- For 1 MiB from A and 256 KiB from B, each endpoint sees 1.25 MiB. Raw total is 2.5 MiB and unique total 1.25 MiB. Replay adds zero. Swapping endpoints swaps the associated directions. Compare TX against opposite RX. Keep discrepancies, exclude ambiguous matches and isolate loopback by host.
+- Count confirmed host traffic even where ownership is unknown. These are TCP data counts. Sampling gaps, permissions, ACK timing and clock skew affect accuracy. See [validation cases](development.md).
+
+### P1 diagnostics
+
+Show first observation, observed duration and cumulative directional bytes. First observation can follow establishment. Report RTT, variation, retransmissions and send/receive queues by observing endpoint, with units, period and availability.
+
+## Delivery and boundaries
+
+Share summaries across viewers and fetch details on demand. Stop old subscriptions on selection changes. Bound slow readers and memory. Support Agent reconnect, idempotent retries, clock and sampling diagnostics, local demos, multi-host setup, managed services and installation, upgrade, stop and removal instructions.
+
+Defer discovery of unmonitored devices, router and gateway integration, mirroring, NAT correlation, container-specific support, UDP/QUIC/ICMP, system monitoring, content inspection, long-term storage, anomaly detection, alerts, blocking, policy changes, multi-tenancy and clustering.
+
+## Current baseline
+
+| ID | Existing evidence and limits |
+| --- | --- |
+| R1 | Two Agents report every second after adjacent snapshots in isolated networks. Independent physical hosts still need verification. |
+| R2 | Process names, PIDs, addresses and listeners depend on permissions. Ambiguous ownership stays unknown. |
+| R3 | Reverse endpoint pairs correlate across hosts. Separate client ports remain distinct. Addresses must match directly. |
+| R4 | Stable connections pass directional deduplication and replay checks. Single-sided and differing counts are marked. |
+| R5 | One link per host pair, stable layout under rate changes and selectable isolated nodes. |
+| R6 | Node and link details include paginated flows beyond 100. |
+| R7 | SSE reconnects and preserves selection. Missing reports clear rates. The browser keeps 60 windows, a top 100 preview, discrepancy metrics and narrow-screen selectors. |
+| R8 | Five-node demo, isolated TCP verification and simulated load tests are available. The [guest prototype](handoff.md) runs separately from the shipping Agent. |
