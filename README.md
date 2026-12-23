@@ -10,6 +10,8 @@ Select a host to see processes and listeners. Select a link to inspect both dire
 
 On Linux 5.15+ the Agent defaults to `OPENLEPUS_INSIGHT_MODE=auto`. It combines socket snapshots with embedded eBPF lifecycle probes when permitted. With insufficient permissions or missing kernel support, it falls back to snapshots and reports why under Agent status. This can miss short connections. Set `native` to skip eBPF or `hybrid` to require it. Upgrade the Server before deploying new Agents.
 
+Agents use compact uploads by default. Set `OPENLEPUS_INSIGHT_FORMAT=json` to keep sending JSON to a previous Server. The new Server accepts both formats on the same port.
+
 ## Try it locally
 
 Prepare a Linux build environment using the [development guide](docs/development.md). Run these commands from the repository root.

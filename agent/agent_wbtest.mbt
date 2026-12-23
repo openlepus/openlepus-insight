@@ -35,8 +35,20 @@ test "proc comm boundaries, start ticks and vanished records" {
   assert_true(
     parse_stat(41, stat) is None && parse_stat(42, "42 (gone) R") is None,
   )
-  assert_true(socket_inode("socket:[789]") == Some(789UL))
+  assert_true(socket_inode(b"socket:[789]") == Some(789UL))
   assert_true(
-    socket_inode("socket:[789") is None && socket_inode("pipe:[789]") is None,
+    socket_inode(b"socket:[789") is None && socket_inode(b"pipe:[789]") is None,
   )
+}
+
+///|
+test "only kernel socket inodes with a matching diagnostic width are usable" {
+  assert_eq(socket_inode(b"socket:[4294967295]"), Some(4294967295UL))
+  for
+    invalid in [
+      b"", b"socket:[]", b"socket:[0]", b"socket:[12x]", b"socket:[4294967296]",
+      b"socket:[10000000000]",
+    ] {
+    assert_true(socket_inode(invalid) is None)
+  }
 }

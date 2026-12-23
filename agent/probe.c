@@ -9,7 +9,11 @@
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef INSIGHT_CROSS
+#include "trace.skel.h"
+#else
 #include "../_build/probe/trace.skel.h"
+#endif
 #include "bpf/event.h"
 
 #define CAPACITY 65536

@@ -132,23 +132,32 @@ async fn main {
   Cmd("touch", [root + "/insight-lab"]).run()
   let files = ["init", "insight-lab"]
   if env("AGENT_LAB", "") == "1" {
-    guard arch == "x86" else { fail("agent lab needs x86_64") }
-    Cmd("cp", ["dist/openlepus-insight-agent", root + "/agent"]).run()
+    if arch == "arm64" {
+      cross_agent(home, out, root)
+    } else {
+      Cmd("cp", ["dist/openlepus-insight-agent", root + "/agent"]).run()
+    }
     files.push("agent")
     if env("CHURN", "") == "1" {
       Cmd("touch", [root + "/bench"]).run()
       files.push("bench")
-    }
-    Cmd("mkdir", ["-p", root + "/lib64"]).run()
-    files.push("lib64")
-    for name in ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"] {
-      let from = if Cmd("test", ["-f", "/lib64/" + name]).status() == 0 {
-        "/lib64/"
-      } else {
-        "/lib/x86_64-linux-gnu/"
+      if env("PROFILE", "") == "1" {
+        Cmd("touch", [root + "/profile"]).run()
+        files.push("profile")
       }
-      Cmd("cp", ["-L", from + name, root + "/lib64/"]).run()
-      files.push("lib64/" + name)
+    }
+    if arch == "x86" {
+      Cmd("mkdir", ["-p", root + "/lib64"]).run()
+      files.push("lib64")
+      for name in ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"] {
+        let from = if Cmd("test", ["-f", "/lib64/" + name]).status() == 0 {
+          "/lib64/"
+        } else {
+          "/lib/x86_64-linux-gnu/"
+        }
+        Cmd("cp", ["-L", from + name, root + "/lib64/"]).run()
+        files.push("lib64/" + name)
+      }
     }
   }
   for pattern in flags("MODULES", "") {
@@ -288,4 +297,52 @@ fn field(data : Json, key : String) -> Json? {
   } else {
     None
   }
+}
+
+///|
+/// Reuse the release MoonBit translation unit. Link only target-side C
+/// sources and static archives, including the ARM64 CO-RE skeleton.
+async fn cross_agent(home : String, out : String, root : String) -> Unit {
+  let src = ".mooncakes/moonbitlang/async/src/"
+  let stubs = []
+  for
+    pkg in [
+      "internal/c_buffer", "types", "internal/env_util", "internal/os_string", "os_error",
+      "internal/fd_util", "internal/event_loop", "socket", "fs", "tls",
+    ] {
+    for path in @shell.glob(src + pkg + "/*.c") {
+      stubs.push(path)
+    }
+  }
+  Cmd(
+    env("CC", "aarch64-linux-gnu-gcc"),
+    [
+      "-O2",
+      "-static",
+      "-pthread",
+      "-fwrapv",
+      "-fno-strict-aliasing",
+      "-ffp-contract=off",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-DINSIGHT_CROSS",
+      "-I" + out,
+      "-I" + home + "/include",
+      ..flags("GUEST_FLAGS", ""),
+      "_build/native/release/build/agent/agent.c",
+      "agent/linux.c",
+      "agent/probe.c",
+      "agent/libbpf/stub.c",
+      ..stubs,
+      ..@shell.glob(home + "/lib/runtime/*.c"),
+      "-Wl,--gc-sections",
+      "-lbpf",
+      "-lelf",
+      "-lz",
+      "-lm",
+      "-ldl",
+      "-o",
+      root + "/agent",
+    ],
+  ).run()
 }

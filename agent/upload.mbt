@@ -32,7 +32,8 @@ fn transient(code : Int32) -> Bool {
 async fn send_part(
   url : String,
   token : String,
-  body : String,
+  body : Bytes,
+  kind : String,
   deadline : UInt64,
 ) -> Int32 {
   for attempt in 0..<2 {
@@ -43,7 +44,7 @@ async fn send_part(
     let code = @async.with_timeout((deadline - now).min(230UL).to_int(), async fn() {
       let (resp, _) = @http.post(url + "/report", body, headers={
         "Authorization": "Bearer " + token,
-        "Content-Type": "application/json",
+        "Content-Type": kind,
       })
       resp.code
     }) catch {
@@ -58,10 +59,17 @@ async fn send_part(
 }
 
 ///|
-async fn upload(url : String, token : String, b : @wire.Batch) -> Bool {
+async fn upload(
+  url : String,
+  token : String,
+  b : @wire.Batch,
+  compact : Bool,
+  profile : Bool,
+) -> Bool {
   let parts = fragments(b)
   let mut ok = true
   let mut next = 0
+  let mut cost = 0UL
   let deadline = b.window * 1000UL + 630UL
   @async.with_task_group(fn(g) {
     for _ in 0..<parts.length().min(4) {
@@ -69,8 +77,15 @@ async fn upload(url : String, token : String, b : @wire.Batch) -> Bool {
         while next < parts.length() && ok {
           let i = next
           next += 1
-          let body = encode_part(parts[i])
-          let code = send_part(url, token, body, deadline)
+          let start = mono_ns()
+          let body = if compact {
+            @wire.pack(parts[i])
+          } else {
+            @utf8.encode(encode_part(parts[i]))
+          }
+          cost += mono_ns() - start
+          let kind = if compact { @wire.COMPACT } else { "application/json" }
+          let code = send_part(url, token, body, kind, deadline)
           if code != 200 {
             println(
               "window \{b.window} part \{i+1}/\{parts.length()} failed HTTP \{code}",
@@ -81,6 +96,9 @@ async fn upload(url : String, token : String, b : @wire.Batch) -> Bool {
       })
     }
   })
+  if profile {
+    println("profile encode_us=\{cost/1000UL}")
+  }
   ok
 }
 

@@ -20,7 +20,7 @@ Only visible TCP LISTEN and ESTABLISHED sockets are sampled. The collector reads
 
 | Endpoint | Contract |
 | --- | --- |
-| Ingest POST /report | JSON Batch with Bearer token. 200 success or identical replay, 400 malformed, 401 unauthorized, 409 conflicting or expired, 429 capacity limit |
+| Ingest POST /report | Compact or JSON Batch with Bearer token. 200 success or identical replay, 400 malformed, 401 unauthorized, 409 conflicting or expired, 429 capacity limit |
 | Management GET / | Minimal bootstrap with /bridge.js, /style.css and /web.wasm (application/wasm) |
 | GET /snapshot | Latest complete Frame or null before the first result |
 | GET /events | SSE ID is the window number. Each event carries a full Frame. Reconnect starts at the latest result. |
@@ -57,3 +57,11 @@ A 4 MiB kernel ring feeds a 65,536-sample bounded queue. The [ledger](../agent/l
 The [assembler](../server/ingest.mbt) verifies node, window, boot, report metadata, numbering, record count and duplicate content before settling. Listeners appear once in part zero. Each request is limited to 4 MiB and 20,000 rows. Decoded row counts are capped at 65,536 per version 2 report. The wire budgets are 32 MiB per node and 64 MiB per window across up to 128 nodes. Actual decoded heap usage can be larger. Incomplete reports contribute no current rates. Reused tuples without a unique peer remain in the ambiguous observations list, excluded from unique totals.
 
 The live Frame distinguishes active sockets, closures, unknown attribution, late terminal records, failed map updates, dropped samples and gaps. Agent status keeps up to 512 recently seen nodes for five minutes. A missing window means delayed, three missing windows mean offline. Recovery is reported on the next healthy observation. Neither status proves physical availability.
+
+## Compact uploads
+
+The [MoonBit codec](../wire/compact.mbt) encodes each fragment independently. The Agent uses `OPENLEPUS_INSIGHT_FORMAT=compact` by default. Choose `json` explicitly for a previous Server. A retry reuses the original bytes. The Server selects compact decoding for `Content-Type: application/vnd.openlepus.insight.v1` and preserves the existing JSON path otherwise. Both paths use the same authentication, assembly and settlement rules. The byte budget counts the received representation.
+
+The payload starts with ASCII `OLB1`, a single UTF-8 JSON Batch with empty rows, LF and a row count. Integers use canonical unsigned LEB128. Strings have a byte length and strict UTF-8 content. Each row contains two endpoints, owner, cookie, TX, RX and a flag byte. Bit 0 adds lifecycle instance, end time, role and actor. Bits 1 and 2 mean closed and reset.
+
+A host reference of zero defines the next string, indexed from one. Port code zero keeps a literal endpoint. Positive codes append a colon and the decimal value of the code minus one. Owner zero means unknown, one defines a PID, start ticks and name, and references begin at two. Actor and holder share the dictionary. The node and listener inventory stay in the envelope. Decoding rejects unknown references, overflow, invalid flags, truncation, trailing data and more than 2,048 rows. No dictionary survives the request.

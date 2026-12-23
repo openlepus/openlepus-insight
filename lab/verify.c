@@ -168,6 +168,7 @@ int main() {
     sse = run("curl", "-NsS", "http://127.0.0.1:19402/events", NULL);
   }
   syncpoint();
+  setenv("OPENLEPUS_INSIGHT_FORMAT", side ? "json" : "compact", 1);
   int agent = run("./openlepus-insight-agent", side ? "B" : "A", "http://192.0.2.1:19401",
                   side ? "192.0.2.1" : "192.0.2.2");
   if (peer)

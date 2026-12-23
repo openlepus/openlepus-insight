@@ -14,6 +14,8 @@ OpenLepus Insight 是面向小型企业和 Homelab 的独立 TCP 观测工具。
 
 在 Linux 5.15 及以上系统中，Agent 默认使用 `OPENLEPUS_INSIGHT_MODE=auto`，将周期快照与内嵌 eBPF 探针结合。权限不足或内核不支持时自动回退到快照，并在「Agent 采集状态」中说明原因。快照可能遗漏短连接。设为 `native` 可跳过 eBPF，设为 `hybrid` 则要求 eBPF 必须可用。请先升级 Server，再升级 Agent。
 
+Agent 默认使用紧凑二进制格式上报。连接旧版 Server 时，可设置 `OPENLEPUS_INSIGHT_FORMAT=json` 继续使用 JSON。新版 Server 在同一端口兼容两种格式。
+
 ![五节点模拟网络，选中的网关与服务之间有两条连接](docs/topology.png)
 
 ## 本机体验

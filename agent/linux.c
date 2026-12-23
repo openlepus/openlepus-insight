@@ -115,6 +115,9 @@ uint64_t diag_received(void) { return valid ? info.tcpi_bytes_received : 0; }
 int diag_port(int remote) {
     return ntohs(remote ? row.id.idiag_dport : row.id.idiag_sport);
 }
+uint32_t diag_ipv4(int remote) {
+    return remote ? row.id.idiag_dst[0] : row.id.idiag_src[0];
+}
 moonbit_bytes_t diag_addr(int remote) {
     char ip[INET6_ADDRSTRLEN] = "?";
     inet_ntop(row.idiag_family, remote ? row.id.idiag_dst : row.id.idiag_src,

@@ -10,8 +10,11 @@ struct Socket {
   info : Bool
   tx : UInt64
   rx : UInt64
-  mut owners : Array[@wire.Owner]
+  owners : Array[@wire.Owner]
 }
+
+///|
+extern "C" fn ipv4(remote : Int32) -> UInt32 = "diag_ipv4"
 
 ///|
 fn dump(v6 : Int32, rows : Array[Socket]) -> Unit raise {
@@ -20,6 +23,20 @@ fn dump(v6 : Int32, rows : Array[Socket]) -> Unit raise {
     fail("diag_open rc=\{fd}")
   }
   defer ignore(close_fd(fd))
+  // Intern only within this dump. Never cache socket or owner identity.
+  let addresses : Map[UInt32, String] = Map([])
+  fn address(side : Int32) -> String {
+    if v6 != 0 {
+      return canonical(@utf8.decode_lossy(addr(side)))
+    }
+    let key = ipv4(side)
+    if addresses.get(key) is Some(s) {
+      return s
+    }
+    let ip = @utf8.decode_lossy(addr(side))
+    addresses[key] = ip
+    ip
+  }
   while true {
     let rc = next_diag(fd)
     if rc == 0 {
@@ -31,8 +48,8 @@ fn dump(v6 : Int32, rows : Array[Socket]) -> Unit raise {
     rows.push({
       id: cookie(),
       ino: inode(),
-      local_ip: canonical(@utf8.decode_lossy(addr(0))),
-      remote: canonical(@utf8.decode_lossy(addr(1))),
+      local_ip: address(0),
+      remote: address(1),
       sport: port(0),
       dport: port(1),
       listen: state() == 10,
@@ -56,7 +73,6 @@ fn snapshot() -> Array[Socket] raise {
 fn resolve(rows : Array[Socket]) -> Int32 raise {
   let index : Map[UInt64, Socket] = Map([])
   for r in rows {
-    r.owners = []
     if r.ino != 0UL {
       index[r.ino] = r
     }
@@ -65,9 +81,21 @@ fn resolve(rows : Array[Socket]) -> Int32 raise {
 }
 
 ///|
-fn scan(peer : String) -> Array[Socket] raise {
-  let rows = snapshot().filter(r => peer == "*" || r.listen || r.remote == peer)
+fn scan(peer : String, profile : Bool) -> Array[Socket] raise {
+  let start = mono_ns()
+  let all = snapshot()
+  let rows = if peer == "*" {
+    all
+  } else {
+    all.filter(r => r.listen || r.remote == peer)
+  }
+  let dumped = mono_ns()
   ignore(resolve(rows))
+  if profile {
+    println(
+      "profile sockets=\{rows.length()} diag_us=\{(dumped-start)/1000UL} proc_us=\{(mono_ns()-dumped)/1000UL}",
+    )
+  }
   rows
 }
 
