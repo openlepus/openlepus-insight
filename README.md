@@ -8,7 +8,7 @@ Select a host to see processes and listeners. Select a link to inspect both dire
 
 ![Five simulated nodes with two connections on the selected gateway link](docs/topology.png)
 
-The current Agent samples sockets periodically and can miss short connections. The [next release](docs/requirements.md) targets Linux 5.15+ on x86_64 and ARM64, enhanced short-flow coverage, process topology, 30 minutes of aggregates, five minutes of connection details and management login.
+The Agent samples sockets periodically and can miss connections that open and close between samples.
 
 ## Try it locally
 
@@ -61,7 +61,6 @@ Open the [dashboard](http://127.0.0.1:19302/) and transfer a file for several se
 
 ## Project documentation
 
-- [Requirements and acceptance](docs/requirements.md)
 - [Architecture and accounting](docs/architecture.md)
 - [Development and benchmarks](docs/development.md)
-- [Milestone evidence and handoff](docs/handoff.md)
+- [TCP lifecycle lab results](lab/bpf/README.md)

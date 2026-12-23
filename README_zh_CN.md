@@ -12,7 +12,7 @@ OpenLepus Insight 是面向小型企业和 Homelab 的独立 TCP 观测工具。
 
 只在 Linux NAS 上安装 Agent，也可以看到它与电脑或公网服务之间可采集的 TCP 连接及 NAS 侧进程。两台都未安装 Agent 的设备之间的通信不可见。
 
-下一版本面向 Linux 5.15 及以上的 x86_64 和 ARM64 主机，计划增强 TCP 短连接观测，支持服务器与进程拓扑切换、30 分钟聚合历史、5 分钟连接明细和管理端登录。当前版本使用周期快照，可能漏掉两次采样之间完成的连接。详见[已确认范围与现有能力](docs/requirements.md)。
+Agent 使用周期快照，可能漏掉两次采样之间建立并关闭的连接。
 
 ![五节点模拟网络，选中的网关与服务之间有两条连接](docs/topology.png)
 
@@ -67,7 +67,6 @@ ssh -N -L 127.0.0.1:19302:127.0.0.1:9302 user@192.168.1.10
 
 ## 项目文档
 
-- [产品需求与验收条件](docs/requirements.md)
 - [设计、接口与统计边界](docs/architecture.md)
 - [构建、测试与性能基线](docs/development.md)
-- [开发交接与待决问题](docs/handoff.md)
+- [TCP 连接生命周期实验结果](lab/bpf/README.md)
