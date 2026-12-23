@@ -61,41 +61,7 @@ fn resolve(rows : Array[Socket]) -> Int32 raise {
       index[r.ino] = r
     }
   }
-  let rc = proc_begin()
-  if rc < 0 {
-    fail("open /proc rc=\{rc}")
-  }
-  let mut scanned = 0
-  while true {
-    let pid = proc_pid()
-    if pid == 0 {
-      break
-    }
-    if proc_open(pid) == 0 {
-      continue
-    }
-    scanned += 1
-    let mut owner : @wire.Owner? = None
-    while true {
-      let key = proc_socket()
-      if key == 0UL {
-        break
-      }
-      if index.get(key) is Some(r) {
-        if owner is None {
-          owner = Some({
-            pid,
-            start: start_ticks(),
-            name: @utf8.decode_lossy(comm()),
-          })
-        }
-        if owner is Some(o) && !r.owners.contains(o) {
-          r.owners.push(o)
-        }
-      }
-    }
-  }
-  scanned
+  resolve_proc(index)
 }
 
 ///|

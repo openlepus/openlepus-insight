@@ -15,7 +15,7 @@ The Agent samples sockets periodically and can miss connections that open and cl
 Prepare a Linux build environment using the [development guide](docs/development.md). Run these commands from the repository root.
 
 ```bash
-make build
+moon run build.mbtx -- build
 cd dist
 export OPENLEPUS_INSIGHT_TOKEN="$(openssl rand -hex 24)"
 ./openlepus-insight-server 127.0.0.1:19301 127.0.0.1:19302 &
@@ -27,7 +27,7 @@ Open the [local dashboard](http://127.0.0.1:19302/). Five simulated nodes report
 
 ## Run on a LAN
 
-Keep `index.html` and `web.js` alongside the server. Run one Agent on each monitored host. Supply the same random `OPENLEPUS_INSIGHT_TOKEN` of at least 16 characters to both programs. Use unique node names and synchronized clocks. Replace 192.168.1.10 with the server address.
+Keep `web.wasm`, `bridge.js` and `style.css` alongside the server. Use a browser supporting Wasm-GC and WebAssembly JS string builtins. Run one Agent on each monitored host. Supply the same random `OPENLEPUS_INSIGHT_TOKEN` of at least 16 characters to both programs. Use unique node names and synchronized clocks. Replace 192.168.1.10 with the server address.
 
 ```bash
 # Server, from dist/

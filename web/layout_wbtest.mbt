@@ -41,7 +41,17 @@ test "loopback, adjacent peers and separate components fit the diagram" {
 }
 
 ///|
-test "untrusted labels and stable identities" {
-  assert_true(esc("<&\"'>") == "&lt;&amp;&quot;&#39;&gt;")
+test "stable identities" {
   assert_true(key((true, "foo")) != key((false, "foo")))
+}
+
+///|
+test "untrusted process labels are text, never HTML or attributes" {
+  let label = "<img src=x onerror=alert(1)>"
+  let details = describe({ id: label, processes: [label], ports: [], })
+  guard details[1] is Element("h3", [], [Text(host)]) &&
+    details[3] is Element("div", [("class", "item")], [Text(process)]) else {
+    fail("unexpected node")
+  }
+  assert_true(host == label && process == label)
 }

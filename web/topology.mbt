@@ -7,73 +7,65 @@ struct View {
 }
 
 ///|
-extern "js" fn install(pick : (Int32) -> Unit) -> Unit =
-  #| pick=>{
-  #| const diagram=document.getElementById('diagram')
-  #| function choose(e){const item=e.target.closest('[data-index]');if(item){e.preventDefault();pick(+item.dataset.index)}}
-  #| diagram.onclick=choose
-  #| diagram.onkeydown=e=>{if(e.key===' '||e.key==='Enter')choose(e)}
-  #| document.getElementById("choose").onchange=e=>pick(+e.target.value)
-  #| document.getElementById("inspect").onclick=e=>{const el=e.target.closest('[data-step]');if(el)pick(+el.dataset.step)}
-  #| }
+fn select_item(index : Int32, reset : Bool) -> Unit = "dom" "select"
 
 ///|
-extern "js" fn draw(
-  graph : String,
-  options : String,
-  selection : Int32,
-  panel : String,
-  reset : Bool,
-) -> Unit =
-  #| (graph,options,selection,panel,reset)=>{
-  #| const el=id=>document.getElementById(id), svg=el('diagram'),sel=el('choose'),info=el('inspect')
-  #| const focus=svg.contains(document.activeElement)?document.activeElement.dataset.index:null
-  #| const previous=info.scrollTop,active=info.contains(document.activeElement)?document.activeElement.dataset.step:null
-  #| svg.innerHTML=graph
-  #| const chosen=svg.querySelector(".selected")
-  #| if(reset&&chosen){const a=chosen.getBoundingClientRect(),b=svg.getBoundingClientRect();svg.scrollLeft+=a.left-b.left+(a.width-b.width)/2;svg.scrollTop+=a.top-b.top+(a.height-b.height)/2}
-  #| if(focus!=null)svg.querySelector('[data-index="'+focus+'"]')?.focus({preventScroll:true})
-  #| if(sel._options!==options){sel.innerHTML=options;sel._options=options}
-  #| sel.value=String(selection)
-  #| info.innerHTML=panel;info.scrollTop=reset?0:previous
-  #| if(active)info.querySelector('[data-step="'+active+'"]')?.focus({preventScroll:true})
-  #| if(reset&&window.innerWidth<800)info.scrollIntoView({block:'nearest'})
-  #| }
-
-///|
-fn describe(h : @wire.Host) -> String {
-  let lines = [
-    "<small>节点详情</small><h3>\{esc(h.id)}</h3><h4>TCP 进程　\{h.processes.length()}</h4>",
-  ]
-  for p in h.processes {
-    lines.push("<div class='item'>\{esc(p)}</div>")
-  }
-  if h.processes.is_empty() {
-    lines.push("未识别到进程")
-  }
-  lines.push("<h4>监听端口　\{h.ports.length()}</h4>")
-  for p in h.ports {
-    lines.push("<div class='item'>\{esc(p)}</div>")
-  }
-  if h.ports.is_empty() {
-    lines.push("无监听端口")
-  }
-  lines.join("")
+fn heading(label : String, title : String) -> Array[Node] {
+  [el("small", [Text(label)]), el("h3", [Text(title)])]
 }
 
 ///|
-fn describe_link(l : @wire.Link, v : View) -> String {
+fn message(label : String, title : String, note : String) -> Array[Node] {
+  [..heading(label, title), el("p", [Text(note)])]
+}
+
+///|
+fn describe(h : @wire.Host) -> Array[Node] {
+  let lines = heading("节点详情", h.id)
+  for
+    group in [
+      ("TCP 进程", h.processes, "未识别到进程"),
+      ("监听端口", h.ports, "无监听端口"),
+    ] {
+    lines.push(el("h4", [Text("\{group.0}　\{group.1.length()}")]))
+    for p in group.1 {
+      lines.push(el("div", [Text(p)], cls="item"))
+    }
+    if group.1.is_empty() {
+      lines.push(Text(group.2))
+    }
+  }
+  lines
+}
+
+///|
+fn describe_link(l : @wire.Link, v : View) -> Array[Node] {
   let count = l.flows.length()
   v.page = v.page.min((count - 1) / 20).max(0)
-  let left = esc(l.left)
-  let right = esc(l.right)
-  let lines = [
-    "<small>链路详情 · \{count} 条 TCP 连接</small><h3>\{left} ↔ \{right}</h3>",
-    "<div class='rate'>A → B <strong>\{size(l.ab)}/s</strong></div><div class='rate'>B → A <strong>\{size(l.ba)}/s</strong></div>",
-  ]
+  let lines = heading(
+    "链路详情 · \{count} 条 TCP 连接",
+    "\{l.left} ↔ \{l.right}",
+  )
+  for pair in [("A → B ", l.ab), ("B → A ", l.ba)] {
+    lines.push(
+      el(
+        "div",
+        [Text(pair.0), el("strong", [Text(size(pair.1) + "/s")])],
+        cls="rate",
+      ),
+    )
+  }
   if count > 20 {
     lines.push(
-      "<div class='pages'><button data-step='-1'>上一页</button>\{v.page+1} / \{(count+19)/20}<button data-step='-2'>下一页</button></div>",
+      el(
+        "div",
+        [
+          el("button", [Text("上一页")], attrs=[("data-step", "-1")]),
+          Text("\{v.page+1} / \{(count+19)/20}"),
+          el("button", [Text("下一页")], attrs=[("data-step", "-2")]),
+        ],
+        cls="pages",
+      ),
     )
   }
   for i = v.page * 20; i < ((v.page + 1) * 20).min(count); i = i + 1 {
@@ -84,10 +76,39 @@ fn describe_link(l : @wire.Link, v : View) -> String {
       _ => ""
     }
     lines.push(
-      "<div class='flow'><small>TCP \{i+1}\{note}</small><div>A　\{esc(e.a)}</div><div>B　\{esc(e.b)}</div><em>→ \{size(e.ab)}/s　← \{size(e.ba)}/s</em></div>",
+      el(
+        "div",
+        [
+          el("small", [Text("TCP \{i+1}\{note}")]),
+          el("div", [Text("A　" + e.a)]),
+          el("div", [Text("B　" + e.b)]),
+          el("em", [Text("→ \{size(e.ab)}/s　← \{size(e.ba)}/s")]),
+        ],
+        cls="flow",
+      ),
     )
   }
-  lines.join("")
+  lines
+}
+
+///|
+fn choice(index : Int32, label : String) -> Node {
+  el("option", [Text(label)], attrs=[("value", index.to_string())])
+}
+
+///|
+fn button(
+  index : Int32,
+  active : Bool,
+  label : String,
+) -> Array[(String, String)] {
+  [
+    ("role", "button"),
+    ("tabindex", "0"),
+    ("data-index", index.to_string()),
+    ("aria-label", label),
+    ("aria-pressed", active.to_string()),
+  ]
 }
 
 ///|
@@ -97,12 +118,20 @@ fn render_map(v : View, f : @wire.Frame, reset : Bool) -> Unit {
   for l in f.links {
     keys.push(link_key(l))
   }
+  let options_changed = keys != v.keys || v.keys.is_empty()
   v.keys = keys
-  let labels = ["<option value='-3'>选择节点或链路</option>"]
+  let labels = [choice(-3, "选择节点或链路")]
   let mut selected = -3
-  let mut info = "<small>实时拓扑</small><h3>\{f.hosts.length()} 个节点 · \{f.links.length()} 条链路</h3><p>点击节点查看进程和监听端口。点击连线查看通信双方及每条连接的收发流量。</p>"
-  if v.selected != "" {
-    info = "<small>当前窗口</small><h3>暂无此项数据</h3><p>节点或链路未上报，恢复后将自动更新。</p>"
+  let mut info = if v.selected == "" {
+    message(
+      "实时拓扑",
+      "\{f.hosts.length()} 个节点 · \{f.links.length()} 条链路",
+      "点击节点查看进程和监听端口。点击连线查看通信双方及每条连接的收发流量。",
+    )
+  } else {
+    message(
+      "当前窗口", "暂无此项数据", "节点或链路未上报，恢复后将自动更新。",
+    )
   }
   let shapes = []
   let counters : Map[Vertex, Int32] = Map([])
@@ -114,8 +143,8 @@ fn render_map(v : View, f : @wire.Frame, reset : Bool) -> Unit {
   for i, l in f.links {
     let (a, b) = ends(l)
     let n = graph.ids.length() + i
-    let title = esc(l.left + " ↔ " + l.right)
-    labels.push("<option value='\{n}'>↔ \{title}</option>")
+    let title = l.left + " ↔ " + l.right
+    labels.push(choice(n, "↔ " + title))
     let active = v.selected == keys[n]
     if active {
       selected = n
@@ -137,22 +166,42 @@ fn render_map(v : View, f : @wire.Frame, reset : Bool) -> Unit {
       ""
     }
     let text = size(volume) + "/s"
-    let markup =
-      $|<g class="link \{style}" role="button" tabindex="0" data-index="\{n}" aria-label="\{title} \{text}" aria-pressed="\{active}"><title>\{title} · \{l.flows.length()} TCP</title>
-      $|<path class="hit" d="\{d}"/><path class="wire" d="\{d}" stroke-width="\{weight(volume)}"/>
-      $|<rect x="\{x-53}" y="\{y-13}" width="106" height="26" rx="13"/><text x="\{x}" y="\{y+4}">\{text}</text></g>
-    shapes.push(markup)
+    shapes.push(
+      el(
+        "g",
+        [
+          el("title", [Text("\{title} · \{l.flows.length()} TCP")]),
+          el("path", [], cls="hit", attrs=[("d", d)]),
+          el("path", [], cls="wire", attrs=[
+            ("d", d),
+            ("stroke-width", weight(volume).to_string()),
+          ]),
+          el("rect", [], attrs=[
+            ("x", "\{x-53}"),
+            ("y", "\{y-13}"),
+            ("width", "106"),
+            ("height", "26"),
+            ("rx", "13"),
+          ]),
+          el("text", [Text(text)], attrs=[("x", "\{x}"), ("y", "\{y+4}")]),
+        ],
+        cls="link " + style,
+        attrs=button(n, active, title + " " + text),
+      ),
+    )
   }
   for i, id in graph.ids {
     let pos = graph.points[id]
-    let name = esc(id.1)
+    let name = id.1
     let active = v.selected == keys[i]
     let kind = if id.0 { "未上报" } else { "节点" }
-    labels.push("<option value='\{i}'>\{kind} · \{name}</option>")
+    labels.push(choice(i, kind + " · " + name))
     if active {
       selected = i
       info = if id.0 {
-        "<small>单侧观测</small><h3>\{name}</h3><p>仅识别到对端地址，无法确定其进程或监听端口。</p>"
+        message(
+          "单侧观测", name, "仅识别到对端地址，无法确定其进程或监听端口。",
+        )
       } else {
         describe(hosts[id.1])
       }
@@ -164,18 +213,51 @@ fn render_map(v : View, f : @wire.Frame, reset : Bool) -> Unit {
       "\{counters.get(id).unwrap_or(0)} 链路"
     }
     let traffic = size(totals.get(id).unwrap_or(0UL))
-    let markup =
-      $|<g transform="translate(\{pos.x-77},\{pos.y-29})" class="host \{style}" tabindex="0" role="button" data-index="\{i}" aria-label="\{kind} \{name}" aria-pressed="\{active}"><title>\{name}</title>
-      $|<rect width="154" height="58" rx="12"/><circle cx="16" cy="18" r="4"/><svg x="27" y="4" width="120" height="26"><text x="0" y="19">\{name}</text></svg>
-      $|<text class="caption" x="12" y="44">\{caption} · \{traffic}/s</text></g>
-    shapes.push(markup)
+    shapes.push(
+      el(
+        "g",
+        [
+          el("title", [Text(name)]),
+          el("rect", [], attrs=[
+            ("width", "154"),
+            ("height", "58"),
+            ("rx", "12"),
+          ]),
+          el("circle", [], attrs=[("cx", "16"), ("cy", "18"), ("r", "4")]),
+          el(
+            "svg",
+            [el("text", [Text(name)], attrs=[("x", "0"), ("y", "19")])],
+            attrs=[("x", "27"), ("y", "4"), ("width", "120"), ("height", "26")],
+          ),
+          el("text", [Text("\{caption} · \{traffic}/s")], cls="caption", attrs=[
+            ("x", "12"),
+            ("y", "44"),
+          ]),
+        ],
+        cls="host " + style,
+        attrs=[
+          ..button(i, active, kind + " " + name),
+          ("transform", "translate(\{pos.x-77},\{pos.y-29})"),
+        ],
+      ),
+    )
   }
   let svg = if keys.is_empty() {
-    "<p class='empty'>等待 Agent 上报 TCP 数据…</p>"
+    el("p", [Text("等待 Agent 上报 TCP 数据…")], cls="empty")
   } else {
-    let content =
-      $|<svg aria-label="TCP 通信拓扑" viewBox="0 0 \{graph.width} \{graph.height}" style="width:100%;min-width:\{graph.width}px;max-width:\{graph.width+90}px">\{shapes.join("")}</svg>
-    content
+    el("svg", shapes, attrs=[
+      ("aria-label", "TCP 通信拓扑"),
+      ("viewBox", "0 0 \{graph.width} \{graph.height}"),
+      (
+        "style",
+        "width:100%;min-width:\{graph.width}px;max-width:\{graph.width+90}px",
+      ),
+    ])
   }
-  draw(svg, labels.join(""), selected, info, reset)
+  mount("diagram", [svg])
+  if options_changed {
+    mount("choose", labels)
+  }
+  mount("inspect", info)
+  select_item(selected, reset)
 }

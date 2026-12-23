@@ -21,7 +21,7 @@ Agent 使用周期快照，可能漏掉两次采样之间建立并关闭的连�
 按[开发说明](docs/development.md)准备 Linux 构建环境。在仓库根目录执行以下命令。令牌只需在本机示例的两个进程间共享。
 
 ```bash
-make build
+moon run build.mbtx -- build
 cd dist
 export OPENLEPUS_INSIGHT_TOKEN="$(openssl rand -hex 24)"
 ./openlepus-insight-server 127.0.0.1:19301 127.0.0.1:19302 &
@@ -33,7 +33,7 @@ server_pid=$!
 
 ## 在局域网中使用
 
-Server 需要同目录的 `index.html` 和 `web.js`，每台被观测的主机只需一个 Agent。两侧通过环境变量 `OPENLEPUS_INSIGHT_TOKEN` 提供同一个随机令牌，至少 16 个字符。确保节点名不同、系统时钟同步。下例假设 Server 的局域网地址为 192.168.1.10。
+Server 需要同目录的 `web.wasm`、`bridge.js` 和 `style.css`。请使用支持 Wasm-GC 和 WebAssembly JS 字符串内建函数的浏览器。每台被观测的主机只需一个 Agent。两侧通过环境变量 `OPENLEPUS_INSIGHT_TOKEN` 提供同一个随机令牌，至少 16 个字符。确保节点名不同、系统时钟同步。下例假设 Server 的局域网地址为 192.168.1.10。
 
 ```bash
 # Server，在 dist 目录启动

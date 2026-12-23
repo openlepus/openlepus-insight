@@ -1,6 +1,6 @@
 # TCP lifecycle lab
 
-[Issue 1](https://github.com/openlepus/openlepus-insight/issues/1) covers the isolated [guest lab](Makefile). The Agent still uses snapshots. No deployment or change to the report protocol is part of this milestone.
+[Issue 1](https://github.com/openlepus/openlepus-insight/issues/1) covers the isolated [guest lab](guest.mbtx). The Agent still uses snapshots. No deployment or change to the report protocol is part of this milestone.
 
 | Guest kernel | x86_64 KVM | ARM64 QEMU emulation | UID 0 restricted to CAP_BPF + CAP_PERFMON |
 | --- | --- | --- | --- |
@@ -22,3 +22,9 @@ Pass requires privileged CO-RE load and attachment, real TCP, correct observatio
 ## Limits
 
 The probe is scoped to a disposable guest and uses global tracing there. Production integration still needs network namespace filtering, IPv6, PID and tuple reuse, owner changes, RST and delayed destruction handling, bounded continuous consumption, ring saturation and recovery. Detect actual attach permissions rather than granting broad capabilities on failure. Real hardware, minimum service privileges and capacity budgets remain unverified.
+
+## MoonBit binding regression
+
+[Issue 3](https://github.com/openlepus/openlepus-insight/issues/3) repeated all eight guest combinations above with the [internal binding](libbpf/binding.mbt) and [MoonBit checks](guest.mbt). The restricted results were unchanged. The generated skeleton owns the embedded ELF, maps and links. Load and attach through libbpf, borrow maps until skeleton teardown, check ring creation immediately and free the ring before destroying the owner. The callback copies a size-checked sample into a two-slot fixture before returning. No borrowed sample pointer escapes the callback.
+
+The [guest C adapter](guest.c) supplies PID 1, mount and capability operations, forked TCP traffic, skeleton-specific accessors and the sample buffer. The binding is built as a separate native package by the guest script. It is deliberately limited to this lab and does not add a libbpf dependency to the snapshot Agent.

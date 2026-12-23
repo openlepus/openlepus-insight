@@ -3,7 +3,7 @@ async fn answer(
   c : @http.ServerConnection,
   code : Int32,
   kind : String,
-  data : String,
+  data : &@io.Data,
 ) -> Unit {
   c.send_response(code, if code == 200 { "OK" } else { "Rejected" }, extra_headers={
     "Content-Type": kind,
@@ -34,8 +34,12 @@ async fn run() -> Unit {
     token.length() >= 16 else {
     fail("set OPENLEPUS_INSIGHT_TOKEN (16+ chars)")
   }
-  let html = @fs.read_file("index.html").text()
-  let js = @fs.read_file("web.js").text()
+  let html =
+    #|<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    #|<title>OpenLepus Insight · TCP 实时观测</title><link rel="stylesheet" href="/style.css"><body id="app"><script type="module" src="/bridge.js"></script></body></html>
+  let js = @fs.read_file("bridge.js").text()
+  let css = @fs.read_file("style.css").text()
+  let wasm = @fs.read_file("web.wasm").binary()
   let input = @http.Server(@socket.Addr::parse(ingest), reuse_addr=true)
   defer input.close()
   let view = @http.Server(@socket.Addr::parse(ui), reuse_addr=true)
@@ -88,8 +92,10 @@ async fn run() -> Unit {
       async fn(req, _, c) {
         match (req.meth, req.path) {
           (Get, "/") => answer(c, 200, "text/html; charset=utf-8", html)
-          (Get, "/web.js") =>
+          (Get, "/bridge.js") =>
             answer(c, 200, "text/javascript; charset=utf-8", js)
+          (Get, "/style.css") => answer(c, 200, "text/css; charset=utf-8", css)
+          (Get, "/web.wasm") => answer(c, 200, "application/wasm", wasm)
           (Get, "/snapshot") =>
             answer(
               c,

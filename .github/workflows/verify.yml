@@ -20,7 +20,7 @@ jobs:
         run: |
           dpkg --add-architecture arm64
           apt-get update
-          apt-get install -y --no-install-recommends build-essential git ca-certificates curl nodejs clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
+          apt-get install -y --no-install-recommends build-essential git ca-certificates curl clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
           cd /tmp
           apt-get download linux-image-cloud-amd64
           kernel=$(dpkg-deb -f linux-image-cloud-amd64*.deb Depends | cut -d' ' -f1)
@@ -46,20 +46,22 @@ jobs:
           chmod +x "$MOON_HOME"/bin/*
           export PATH="$MOON_HOME/bin:$PATH"
           echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
-          moon -C "$MOON_HOME/lib/core" bundle --target native,js
+          moon -C "$MOON_HOME/lib/core" bundle --target native,wasm,wasm-gc
           moon update
       - name: Check application and build release binaries
         run: |
-          make test
-          make build
+          moon run build.mbtx -- test
+          moon run build.mbtx -- build
       - name: Verify TCP accounting in QEMU
         run: |
-          make -f lab/bpf/Makefile run KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
-            MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
+          KERNEL="$(echo /tmp/kernel/boot/vmlinuz-*)" \
+            MODULES="/tmp/kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko" \
+            moon run lab/bpf/guest.mbtx -- run
       - name: Verify ARM64 TCP accounting in QEMU
         run: |
-          make -f lab/bpf/Makefile run ARCH=arm64 CC=aarch64-linux-gnu-gcc \
+          ARCH=arm64 CC=aarch64-linux-gnu-gcc \
             GUEST_FLAGS="-idirafter /usr/include -L/usr/lib/aarch64-linux-gnu" \
             QEMU=qemu-system-aarch64 MACHINE="-machine virt -cpu max" CONSOLE=ttyAMA0 \
             KERNEL="$(echo /tmp/arm-kernel/boot/vmlinuz-*)" \
-            MODULES="/tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko"
+            MODULES="/tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/inet_diag.ko /tmp/arm-kernel/lib/modules/*/kernel/net/ipv4/tcp_diag.ko" \
+            moon run lab/bpf/guest.mbtx -- run

@@ -12,26 +12,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/time.h>
-#include <time.h>
 #include <unistd.h>
 
-int64_t mono_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-}
-int64_t peak_kib(void) {
-    struct rusage r;
-    getrusage(RUSAGE_SELF, &r);
-    return r.ru_maxrss;
-}
-void pause_ms(int ms) {
-    struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
-    while (nanosleep(&t, &t) && errno == EINTR) {
-    }
-}
 static moonbit_bytes_t copy_text(const char *s) {
     int n = strlen(s);
     moonbit_bytes_t b = moonbit_make_bytes_raw(n);
@@ -139,81 +122,31 @@ moonbit_bytes_t diag_addr(int remote) {
     return copy_text(ip);
 }
 
-static DIR *procdir, *fddir;
-static char comm[256];
-static uint64_t start;
-static int skipped;
-int proc_begin(void) {
-    skipped = 0;
-    procdir = opendir("/proc");
-    return procdir ? 0 : -errno;
+moonbit_bytes_t directory_entry(DIR *dir) {
+    struct dirent *entry = readdir(dir);
+    return copy_text(entry ? entry->d_name : "");
 }
-int proc_skipped(void) { return skipped; }
-int proc_pid(void) {
-    struct dirent *de;
-    while ((de = readdir(procdir))) {
-        if (de->d_name[0] >= '1' && de->d_name[0] <= '9')
-            return atoi(de->d_name);
-    }
-    closedir(procdir);
-    return 0;
+
+int directory_valid(DIR *dir) { return dir != NULL; }
+
+moonbit_bytes_t link_target(DIR *dir, const char *name) {
+    char target[64];
+    ssize_t n = readlinkat(dirfd(dir), name, target, sizeof(target) - 1);
+    if (n < 0 || n == sizeof(target) - 1)
+        return copy_text("");
+    target[n] = 0;
+    return copy_text(target);
 }
-int proc_open(int pid) {
-    char path[64], line[4096];
-    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+
+moonbit_bytes_t read_record(const char *path) {
+    char line[4096];
     FILE *fp = fopen(path, "re");
-    if (!fp) {
-        skipped++;
-        return 0;
-    }
-    size_t size = fread(line, 1, sizeof(line) - 1, fp);
+    if (!fp)
+        return copy_text("");
+    size_t n = fread(line, 1, sizeof(line) - 1, fp);
+    if (ferror(fp) || !feof(fp))
+        n = 0;
     fclose(fp);
-    line[size] = 0;
-    char *a = strchr(line, '('), *b = strrchr(line, ')');
-    if (!a || !b || b <= a || b - a > (long)sizeof(comm)) {
-        skipped++;
-        return 0;
-    }
-    *b = 0;
-    strcpy(comm, a + 1);
-    for (char *c = comm; *c; c++)
-        if ((unsigned char)*c < 32 || *c == 127)
-            *c = '?';
-    char *save = NULL, *tok = strtok_r(b + 1, " ", &save);
-    for (int i = 3; tok && i < 22; i++)
-        tok = strtok_r(NULL, " ", &save);
-    if (!tok) {
-        skipped++;
-        return 0;
-    }
-    start = strtoull(tok, NULL, 10);
-    snprintf(path, sizeof(path), "/proc/%d/fd", pid);
-    fddir = opendir(path);
-    if (!fddir) {
-        skipped++;
-        return 0;
-    }
-    return 1;
-}
-uint64_t proc_start(void) { return start; }
-moonbit_bytes_t proc_name(void) { return copy_text(comm); }
-uint64_t proc_socket(void) {
-    struct dirent *de;
-    while ((de = readdir(fddir))) {
-        if (de->d_name[0] == '.')
-            continue;
-        char target[64];
-        ssize_t n =
-            readlinkat(dirfd(fddir), de->d_name, target, sizeof(target) - 1);
-        if (n < 0) {
-            if (errno == EACCES || errno == EPERM)
-                skipped++;
-            continue;
-        }
-        target[n] = 0;
-        if (!strncmp(target, "socket:[", 8))
-            return strtoull(target + 8, NULL, 10);
-    }
-    closedir(fddir);
-    return 0;
+    line[n] = 0;
+    return copy_text(line);
 }
