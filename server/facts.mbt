@@ -90,6 +90,9 @@ struct History {
   mut previous : Map[SocketKey, Bool]
   mut last : UInt64
   mut committed : UInt64
+  mut bytes : Int64
+  mut pressure : Bool
+  mut cleaned : UInt64
   mut ready : Bool
   mut dropped : UInt64
 }
@@ -102,6 +105,9 @@ fn history() -> History {
     previous: Map([]),
     last: 0UL,
     committed: 0UL,
+    bytes: 0L,
+    pressure: false,
+    cleaned: 0UL,
     ready: false,
     dropped: 0UL,
   }
@@ -191,7 +197,7 @@ fn History::encode(
     }
     let t = rels[k]
     t.charge(x, y, started, flow.closed, q)
-    global.charge(x + y, 0UL, started, flow.closed, q)
+    global.charge(x, y, started, flow.closed, q)
     fn add(
       kind : String,
       entity : String,
@@ -236,6 +242,7 @@ fn History::encode(
     }
     number(b, w)
     count(b, t.id)
+
     count(b, i)
     for e in [a, z] {
       field(b, e.ip)
@@ -268,7 +275,9 @@ fn History::encode(
   }
   b.write_byte(0)
   ctext(b, "metric_1s")
-  metrics[("global", "", "")] = global
+  if !f.hosts.is_empty() {
+    metrics[("global", "", "")] = global
+  }
   for k, t in metrics {
     number(b, w)
     field(b, k.0)
