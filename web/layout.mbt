@@ -16,22 +16,21 @@ struct Diagram {
 }
 
 ///|
-fn ends(l : @wire.Link) -> (Vertex, Vertex) {
-  ((false, l.left), (l.external, l.right))
-}
-
-// Each component uses BFS layers. Sort by identity, never by current traffic.
-
-///|
-fn layout(f : @wire.Frame) -> Diagram {
+fn layout(
+  hosts : Array[Vertex],
+  links : Array[(Vertex, Vertex)],
+  pitch~ : Int32 = 176,
+) -> Diagram {
   let adj : Map[Vertex, Array[Vertex]] = Map([])
-  for h in f.hosts {
-    adj[(false, h.id)] = []
+  for h in hosts {
+    adj[h] = []
   }
-  for l in f.links {
-    let (a, b) = ends(l)
+  for (a, b) in links {
     if !adj.contains(b) {
       adj[b] = []
+    }
+    if !adj.contains(a) {
+      adj[a] = []
     }
     adj[a].push(b)
     adj[b].push(a)
@@ -40,9 +39,18 @@ fn layout(f : @wire.Frame) -> Diagram {
   let seen : Map[Vertex, Bool] = Map([])
   let ids = []
   let mut top = 0
+  let mut left = 0
+  let mut row_height = 0
+  let max_width = if hosts.length() > 20 {
+    2700
+  } else if hosts.length() > 5 {
+    1320
+  } else {
+    720
+  }
   let mut width = 324
-  for h in f.hosts {
-    let start = (false, h.id)
+  for h in hosts {
+    let start = h
     if seen.contains(start) {
       continue
     }
@@ -65,25 +73,31 @@ fn layout(f : @wire.Frame) -> Diagram {
         height = height.max(next.length())
       }
     }
-    let gap = if levels.length() == 2 { 418 } else { 322 }
-    width = width.max(228 + (levels.length() - 1) * gap)
+    let gap = if levels.length() == 2 { 418 } else { 354 }
+    let span = 228 + (levels.length() - 1) * gap
+    if left > 0 && left + span > max_width {
+      top += row_height
+      left = 0
+      row_height = 0
+    }
+    width = width.max(left + span)
     for i, level in levels {
       for j, v in level {
         points[v] = {
-          x: 114 + i * gap,
-          y: top + 84 + (height - level.length()) * 72 + j * 144,
+          x: left + 114 + i * gap,
+          y: top + pitch / 2 + (height - level.length()) * pitch / 2 + j * pitch,
         }
       }
     }
-    top += height * 144 + 24
+    row_height = row_height.max(height * pitch + 24)
+    left += span + 20
   }
-  for l in f.links {
-    let (a, b) = ends(l)
+  for (a, b) in links {
     if a != b && points[a].x == points[b].x {
-      width = width.max(points[a].x + 220)
+      width = width.max(points[a].x + 232)
     }
   }
-  { ids, points, width, height: top.max(168), }
+  { ids, points, width, height: (top + row_height).max(168), }
 }
 
 ///|
@@ -113,10 +127,6 @@ fn key(v : Vertex) -> String {
 }
 
 ///|
-fn link_key(l : @wire.Link) -> String {
-  let (a, b) = ends(l)
-  "link:\{a.1.length()}:\{key(a)}\{key(b)}"
-}
 
 ///|
 fn weight(v : UInt64) -> Int32 {

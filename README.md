@@ -4,9 +4,7 @@
 
 OpenLepus Insight is a standalone TCP monitor for small businesses and homelabs. It combines reports from Linux hosts into a live map. Use it to find out which hosts are talking, which processes and ports are involved, and how much data moves in each direction every second.
 
-Select a host to see processes and listeners. Select a link to inspect both directions and every connection. When both endpoints report a transfer, the server counts it once. A single Agent on a Linux NAS can show its traffic to a PC or a public service and the local process. Connections between two unmonitored devices are invisible.
-
-![Five simulated nodes with two connections on the selected gateway link](docs/topology.png)
+Select a host to see processes and listeners. Select a link to inspect both directions. Open connection details to freeze a second and page through retained records. Click a peak, step with the arrow keys or drag a time interval. The topology, inspector and rankings share the same selection. Return to live with one click. When both endpoints report a transfer, the server counts it once. A single Agent on a Linux NAS can show its traffic to a PC or a public service and the local process. Connections between two unmonitored devices are invisible.
 
 On Linux 5.15+ the Agent defaults to `OPENLEPUS_INSIGHT_MODE=auto`. It combines socket snapshots with embedded eBPF lifecycle probes when permitted. With insufficient permissions or missing kernel support, it falls back to snapshots and reports why under Agent status. This can miss short connections. Set `native` to skip eBPF or `hybrid` to require it. Upgrade the Server before deploying new Agents.
 
@@ -27,7 +25,7 @@ server_pid=$!
 ./example
 ```
 
-Open the [local dashboard](http://127.0.0.1:19302/). Five simulated nodes report every second through real HTTP, aggregation and SSE. Select the link between api-gw and svc-01 to see two TCP connections. Stop the example with Ctrl+C, then run `kill "$server_pid"`.
+Open the [local dashboard](http://127.0.0.1:19302/). Five simulated nodes report every second through real HTTP, aggregation and SSE. Select the link between api-gw and svc-01 and open the connection list to see two TCP connections. Stop the example with Ctrl+C, then run `kill "$server_pid"`.
 
 ## Run on a LAN
 

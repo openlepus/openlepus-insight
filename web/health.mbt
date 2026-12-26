@@ -1,14 +1,4 @@
 ///|
-fn lifecycle(e : @wire.Edge) -> String {
-  for side in [e.first, e.second] {
-    if side is Some(l) && l.closed {
-      return if l.reset { " · 重置" } else { " · 已关闭" }
-    }
-  }
-  ""
-}
-
-///|
 fn agent_status(a : @wire.AgentState) -> Node {
   let label = match a.status {
     "impaired" => "采集受限"

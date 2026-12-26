@@ -4,6 +4,7 @@ async test "durable windows do not double charge replay or lose historical servi
     measure(dir)
   }
   check_driver()
+  check_gap()
   check_upgrade()
   defer close_db()
   let h = history()
@@ -17,7 +18,11 @@ async test "durable windows do not double charge replay or lose historical servi
     ]),
   }
   let f = merge(10UL, { "a": a, "b": db }, flows~)
-  let data = h.encode(f, flows)
+  let summary = []
+  let data = h.encode(f, flows, summary~)
+  let fallback = []
+  live_only(f.window, flows, fallback)
+  assert_eq(@json.to_json(summary), @json.to_json(fallback))
   h.persist(10UL, data)
   h.persist(10UL, data)
   assert_eq(
@@ -36,6 +41,39 @@ async test "durable windows do not double charge replay or lose historical servi
   )
   assert_eq(execute(1, command("select count(*) from retained_flow")), "1")
   assert_eq(execute(2, command("select cutoff from meta")), "10")
+  for
+    path in [
+      "flows?agent=online", "inventory", "series", "health", "overview", "relationships",
+      "flows?host=b&other=a&sort=total&search=proc&service_port=80&min_bytes=1",
+    ] {
+    let (code, body) = h.read(
+      path + (if path.contains("?") { "&" } else { "?" }) + "start=10&end=10",
+      10UL,
+    )
+    assert_eq(code, 200)
+    if path != "health" && path != "flows?agent=online" {
+      assert_false(body.contains("\"rows\":[]"))
+    }
+    if path == "relationships" {
+      let result : Map[String, Json] = @json.from_json(@json.parse(body))
+      let rows : Array[@wire.Relation] = @json.from_json(result["rows"])
+      assert_eq(@json.to_json(rows), @json.to_json(summary))
+    }
+  }
+  for
+    path in [
+      "flows?host=a&other=c", "flows?min_bytes=148", "flows?search=%27%20OR%201%3D1",
+      "flows?service_port=81", "flows?quality=closed",
+    ] {
+    assert_eq(h.read(path, 10UL).1, "{\"end\":\"10\",\"rows\":[]}")
+  }
+  for
+    path in [
+      "flows?start=9", "flows?start=11&end=10", "flows?other=b", "flows?quality=bad",
+      "flows?start=10&end=10&window=10",
+    ] {
+    assert_eq(h.read(path, 10UL).0, 400)
+  }
   for i in 11..<23 {
     h.offer({ ..f, window: i.to_uint64(), }, flows)
   }
@@ -61,6 +99,17 @@ async test "durable windows do not double charge replay or lose historical servi
     "147",
   )
   h.committed = 60UL
+  for
+    path in [
+      "series?step=60s&end=60&start=1", "inventory?step=60s&end=60&start=1",
+    ] {
+    assert_eq(h.read(path, 60UL).0, 200)
+  }
+  let minute = h.read("inventory?step=60s&end=60&start=1", 60UL).1
+  assert_true(minute.contains("\"tx\":\"24\""))
+  assert_true(minute.contains("\"rx\":\"123\""))
+  assert_eq(h.read("overview?limit=1800", 60UL).0, 200)
+  assert_eq(h.read("series?limit=1801", 60UL).0, 400)
   let (ok, rows) = h.read("trends?range=24h", 60UL)
   assert_eq(ok, 200)
   assert_true(rows.contains("peak_total"))
@@ -153,4 +202,43 @@ async fn check_upgrade() -> Unit {
   )
   ignore(execute(0, command(maintenance(70UL, 0UL, true))))
   assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "3")
+}
+
+///|
+async fn check_gap() -> Unit {
+  defer close_db()
+  let h = history()
+  h.connect(":memory:")
+  let store = Store::new(9UL)
+  let (a, b) = fixture()
+  for t in 10..<22 {
+    let w = t.to_uint64()
+    assert_eq(store.add({ ..a, window: w, }, w * 1000UL + 1UL), 200)
+    if t == 10 || t == 21 {
+      assert_eq(store.add({ ..b, window: w, }, w * 1000UL + 2UL), 200)
+    }
+    let frame = store.settle(w, sink=h)
+    let live : @wire.Summary = @json.from_json(@json.parse(store.summary))
+    assert_eq(live.unique, 147UL)
+    if t > 10 && t < 21 {
+      assert_eq(frame.singles, 1)
+      assert_eq(live.relations[0].proc_b, "")
+      assert_eq(live.relations[0].quality & 13, 13)
+    }
+    let (ts, data) = h.queue[0]
+    h.queue.clear()
+    h.persist(ts, data)
+  }
+  let (code, body) = h.read("flows?start=11&end=20&quality=single", 21UL)
+  assert_eq(code, 200)
+  let result : Map[String, Json] = @json.from_json(@json.parse(body))
+  let rows : Array[Map[String, Json]] = @json.from_json(result["rows"])
+  assert_eq(rows.length(), 10)
+  for row in rows {
+    assert_eq(row["proc_b"], "")
+    assert_eq(row["ab"], "123")
+    assert_eq(row["ba"], "24")
+  }
+  assert_true(h.read("health?window=20", 21UL).1.contains("offline"))
+  assert_true(h.read("health?window=21", 21UL).1.contains("recovered"))
 }

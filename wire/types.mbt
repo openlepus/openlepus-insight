@@ -143,3 +143,37 @@ pub(all) struct Observation {
   node : String
   row : Row
 }
+
+///|
+/// Compact browser summary. The same identifiers and directions are used for
+/// live relationships and stored rows. Byte counters travel as decimal strings.
+#derive(ToJson, FromJson)
+pub(all) struct Relation {
+  host_a : String
+  host_b : String
+  proc_a : String
+  proc_b : String
+  service_host : String
+  service_ip : String
+  service_port : Int32
+  service_side : Int32
+  ab : UInt64
+  ba : UInt64
+  active : Int32
+  closed : Int32
+  opened : Int32
+  quality : Int32
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct Summary {
+  window : UInt64
+  raw : UInt64
+  unique : UInt64
+  conflicts : Int32
+  agents : Array[AgentState]
+  hosts : Array[Host]
+  relations : Array[Relation]
+  listening : Map[String, Array[String]]
+}

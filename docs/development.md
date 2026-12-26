@@ -39,7 +39,7 @@ The MBTX script rebuilds each time in an architecture-specific directory. It bui
 ## Existing verification
 
 1. Native and Wasm-GC tests cover lifecycle reconciliation, loss recovery, retry fragments, ownership, dual-stack addressing, single and paired counters, cutoff, conflicts, loopback, reversal, 110 flows, layout, procfs parsing and untrusted labels.
-2. Run the five-node demo. Check nginx and 443 on the gateway, two flows to svc-01 on 8080 with changing rates, and postgres on 5432 via narrow-screen selection of store-db. See [host](node.png) and [mobile](mobile.png).
+2. Run the five-node demo. Check nginx and 443 on the gateway, two flows to svc-01 on 8080 with changing rates, and postgres on 5432 via narrow-screen selection of store-db. Click the peak, use the left arrow, then drag a 22-second range. Expand the flow list and page past record 100. Select the orders to postgres relationship and verify its service clients. Check that reconnect retains the selection and that returning to live restores the latest rates.
 3. The existing isolated two-node test needs unprivileged user and network namespaces, veth, unshare, /usr/bin/ip, curl and jq. The final command should return true.
 
 ```bash
@@ -71,6 +71,14 @@ From dist/ start the local Server as in the README and run ./bench with the same
 | 40 | 20,000 | 10,000 | 69.5 / 77 | 712 / 746 |
 
 POST excludes generation. SSE includes the 650 ms wait and parsing. The largest test has 20 host pairs and 10,000 flows. Physical latency, rendering thousands of links, concurrent viewers and endurance need separate measurements. Keep only sanitized aggregates.
+
+## Workspace measurements
+
+Append `#profile` to the local dashboard URL and reload for a rolling 60-update p95. It includes summary decoding, Wasm state changes, DOM writes and forced layout on visible updates. It excludes network delivery and final paint. Nothing is uploaded.
+
+For simultaneous readers, stop the demo and run `INSIGHT_SUMMARY_LOAD=1 moon run lab/history.mbtx -- "$PWD/.local/workspace-run"` with a new output directory. Load the dashboard once during the run. In addition to the original full-frame client, four native clients read and validate summaries, while the dashboard is a fifth summary subscriber. The client benchmark excludes two warm-up windows per load and includes the 650 ms settlement delay. History traffic uses five concurrent queries per cycle. Only use an isolated loopback instance.
+
+One x86_64 development run with synthetic reports produced 691, 682, 768 and 811 ms p95 summary receipt across the native clients at 2, 10, 40 and 50 hosts respectively (48 samples per load). Both larger loads had 10,000 paired connections. Across 835 history reads the p95 was 58 ms and sampled peak Server RSS was 128 MiB. No dropped windows were reported. The last committed detail page matched after restart. The in-app browser reported 32.3 ms p95 over 52 mixed-load updates before subsequent layout and listener changes. These measurements do not represent five rendering browsers, physical hosts, a fully populated 24-hour store or a paint deadline.
 
 ## Independent history storage experiment
 

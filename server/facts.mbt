@@ -122,6 +122,7 @@ fn History::encode(
   self : History,
   f : @wire.Frame,
   flows : Array[Flow],
+  summary? : Array[@wire.Relation],
 ) -> Bytes {
   let w = f.window
   let b = Buffer()
@@ -149,50 +150,12 @@ fn History::encode(
   }
   global.quality = partial
   for i, flow in flows {
-    let ha = host_key(flow.a)
-    let hb = host_key(flow.b)
-    let pa = process_key(flow.a, w)
-    let pb = process_key(flow.b, w)
-    let flip = (ha, pa) > (hb, pb)
-    let a = if flip { flow.b } else { flow.a }
-    let z = if flip { flow.a } else { flow.b }
-    let x = if flip { flow.ba } else { flow.ab }
-    let y = if flip { flow.ab } else { flow.ba }
-    let (svc, ip, port, side) = match flow.service {
-      Some(e) => (host_key(e), e.ip, e.port, if e == a { 1 } else { 2 })
-      None => ("", "", 0, 0)
-    }
-    let k : LinkKey = {
-      a: host_key(a),
-      b: host_key(z),
-      pa: if flip {
-        pb
-      } else {
-        pa
-      },
-      pb: if flip {
-        pa
-      } else {
-        pb
-      },
-      service: svc,
-      ip,
-      port,
-      side,
-    }
+    let (k, a, z, x, y, q) = classify(flow, w, partial)
+    let (svc, ip, port, side) = (k.service, k.ip, k.port, k.side)
     let key = (a, z)
     let started = self.last + 1UL == w &&
       !self.previous.contains(key) &&
       (a.instance != 0UL || z.instance != 0UL)
-    let q = partial |
-      (if flow.status == "single" {
-        1
-      } else if flow.status == "skew" {
-        2
-      } else {
-        0
-      }) |
-      (if pa == "" || pb == "" { 4 } else { 0 })
     if !rels.contains(k) {
       rels[k] = total(rels.length())
     }
@@ -297,6 +260,9 @@ fn History::encode(
   }
   ctext(b, "relationship_1s")
   for k, t in rels {
+    if summary is Some(out) {
+      out.push(relation(k, t))
+    }
     number(b, w)
     count(b, t.id)
     for s in [k.a, k.b, k.pa, k.pb, k.service, k.ip] {
@@ -350,4 +316,93 @@ fn History::encode(
   counts(b, global)
   b.write_byte(0)
   b.to_bytes()
+}
+
+///|
+fn classify(
+  flow : Flow,
+  w : UInt64,
+  partial : Int32,
+) -> (LinkKey, Endpoint, Endpoint, UInt64, UInt64, Int32) {
+  let ha = host_key(flow.a)
+  let hb = host_key(flow.b)
+  let pa = process_key(flow.a, w)
+  let pb = process_key(flow.b, w)
+  let flip = (ha, pa) > (hb, pb)
+  let a = if flip { flow.b } else { flow.a }
+  let z = if flip { flow.a } else { flow.b }
+  let x = if flip { flow.ba } else { flow.ab }
+  let y = if flip { flow.ab } else { flow.ba }
+  let (svc, ip, port, side) = match flow.service {
+    Some(e) => (host_key(e), e.ip, e.port, if e == a { 1 } else { 2 })
+    None => ("", "", 0, 0)
+  }
+  let k : LinkKey = {
+    a: host_key(a),
+    b: host_key(z),
+    pa: if flip {
+      pb
+    } else {
+      pa
+    },
+    pb: if flip {
+      pa
+    } else {
+      pb
+    },
+    service: svc,
+    ip,
+    port,
+    side,
+  }
+  let q = partial |
+    (if flow.status == "single" {
+      1
+    } else if flow.status == "skew" {
+      2
+    } else {
+      0
+    }) |
+    (if pa == "" || pb == "" { 4 } else { 0 })
+  (k, a, z, x, y, q)
+}
+
+///|
+fn relation(k : LinkKey, t : Total) -> @wire.Relation {
+  {
+    host_a: k.a,
+    host_b: k.b,
+    proc_a: k.pa,
+    proc_b: k.pb,
+    service_host: k.service,
+    service_ip: k.ip,
+    service_side: k.side,
+    service_port: k.port,
+    ab: t.tx,
+    ba: t.rx,
+    active: t.active,
+    opened: t.opened,
+    closed: t.closed,
+    quality: t.quality,
+  }
+}
+
+///|
+/// Live fallback when storage admission fails before encoding.
+fn live_only(
+  w : UInt64,
+  flows : Array[Flow],
+  out : Array[@wire.Relation],
+) -> Unit {
+  let by_key : Map[LinkKey, Total] = Map([])
+  for f in flows {
+    let (k, _, _, x, y, q) = classify(f, w, 0)
+    if !by_key.contains(k) {
+      by_key[k] = total(0)
+    }
+    by_key[k].charge(x, y, false, f.closed, q)
+  }
+  for k, t in by_key {
+    out.push(relation(k, t))
+  }
 }

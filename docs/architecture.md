@@ -10,7 +10,7 @@ flowchart LR
   B[Agent B] -->|POST /report| S
   S --> W[Window and deduplication]
   W --> T[Topology and processes]
-  T -->|GET /events| U[Web UI]
+  T -->|GET /events/summary| U[Web UI]
   T -->|GET /snapshot| Q[Latest snapshot]
 ```
 
@@ -23,6 +23,7 @@ Only visible TCP LISTEN and ESTABLISHED sockets are sampled. The collector reads
 | Ingest POST /report | Compact or JSON Batch with Bearer token. 200 success or identical replay, 400 malformed, 401 unauthorized, 409 conflicting or expired, 429 capacity limit |
 | Management GET / | Minimal bootstrap with /bridge.js, /style.css and /web.wasm (application/wasm) |
 | GET /snapshot | Latest complete Frame or null before the first result |
+| GET /events/summary | Latest settled window, Agent diagnostics, hosts and directional process and service relationships. No individual socket rows. |
 | GET /events | SSE ID is the window number. Each event carries a full Frame. Reconnect starts at the latest result. |
 
 [Wire types](../wire/types.mbt) use decimal strings for unsigned 64-bit JSON values. Node names must be unique. Legacy reports remain valid. Version 2 adds optional lifecycle evidence, structured TCP listeners, boot and Agent identity, mode and quality counters. Send one logical batch per second in up to 32 parts of 2,048 rows. Each request has a 230 ms timeout with one retry after 30 ms on transport errors, 408, 429 or 5xx. Up to four workers share a 630 ms deadline. Never retry a rejected expired window.
@@ -42,7 +43,9 @@ Group endpoint pairs in each window and scope loopback by node. Count each TX on
 
 [Topology](../server/topology.mbt) aggregates before ranking and reverses counters with endpoint order. Neither side implies initiator. The [layout](../web/layout.mbt) uses connected components and breadth-first levels. [Selection](../web/topology.mbt) follows node and link identity. Rates leave levels intact. Width is capped, numeric labels are authoritative and selectors help with dense graphs.
 
-[MoonBit components](../web/ui.mbt) construct DOM and SVG trees with separate text and attribute nodes. The [Wasm-GC entry point](../web/main.mbt) dispatches stream and selection messages and retains up to 60 samples per page. Replaying the latest window replaces its point. The [browser bridge](../web/bridge.js) handles Wasm loading, EventSource, DOM operations, focus and scrolling. A reload discards that local history.
+The [Wasm-GC workspace](../web/main.mbt) keeps live input separate from pinned reads. It retains up to 1,800 recent seconds and 1,440 minute buckets. Selecting a relationship scopes a separate series and the connection query. An interval sums observed bytes. Active counts refer to its final second or the maximum in minute mode. Empty buckets break lines. Minute points keep peak timestamps. The browser never reconstructs sockets or process pairs from minute data.
+
+[MoonBit views](../web/list.mbt) escape labels and register opaque selections by index. The [bridge](../web/bridge.js) handles Wasm loading, DOM, input, SSE and cancellation per query slot. The map limits the initial drawing to 128 hosts, 512 lines and five processes per host. Rankings are independent. Relationship and inventory reads stop at 40 pages of 500 and flag incomplete results.
 
 ## Hybrid collection
 
@@ -82,11 +85,13 @@ The `retained_flow` view combines original M3 `flow_1s` rows with the new detail
 
 ### Verification API
 
-Use GET on the management listener under `/api/history/`. Byte counters are decimal strings. The UI still uses the live endpoints.
+Use GET on the management listener under `/api/history/`. Byte counters are decimal strings.
 
 | Route | Result |
 | --- | --- |
 | status, bounds | Live and committed seconds, availability, pressure, sampled resource use and earliest retained windows |
+| inventory, health | Aggregated entity counters and last Agent state within a selection, respectively |
+| series, pair_series | Directional chart buckets. Process pairs are available at second resolution only. |
 | overview, coverage | Global seconds and per-node health |
 | hosts, processes, topology, services | Aggregated directional traffic by entity or link |
 | relationships | Process pairs and service endpoints, with host and service_port filters for client attribution |
@@ -95,7 +100,7 @@ Use GET on the management listener under `/api/history/`. Byte counters are deci
 | rankings | Aggregates by scope with sort set to total, tx, rx or active |
 | trends | Series for scope global, host, link, process or service. Use step=60s for minutes |
 
-Use range=1m, 5m, 15m or 30m for seconds and range=24h for minute trends. Flows accept up to 5m. Use window for one slot or end for an inclusive fixed cutoff. Default page size is 100 and maximum is 500. Repeat end or window with offset to page through a stable sort. Restart the query when the requested page expires. URL-encode host, peer and process_id values. Reuse the process entity returned by processes as the opaque process_id. The API rejects invalid ranges with 400, overload with 429, unavailable reads with 503 and deadlines with 504.
+Use range=1m, 5m, 15m or 30m for seconds and range=24h for minute trends. Flows accept up to 5m. Use window for one slot or end for an inclusive fixed cutoff. Use start and end together for inclusive selections. Default page size is 100 and maximum is 500, or 1,800 for overview and series. Filter flows by host and other, process_id and other_process, service_ip and service_port, search, min_bytes or quality. Set direction to asc or desc before paging. The exact relation filters proc_a, proc_b, svc and svc_ip use a dot prefix to distinguish empty values from omitted fields. Use svc_port for the matching numeric port. Repeat end or window with offset to page through a stable sort. Restart the query when the requested page expires. URL-encode host, peer and process_id values. Reuse the process entity returned by processes as the opaque process_id. The API rejects invalid ranges with 400, overload with 429, unavailable reads with 503 and deadlines with 504.
 
 ```sh
 curl 'http://127.0.0.1:19302/api/history/status'
