@@ -27,7 +27,7 @@ Only visible TCP LISTEN and ESTABLISHED sockets are sampled. The collector reads
 
 [Wire types](../wire/types.mbt) use decimal strings for unsigned 64-bit JSON values. Node names must be unique. Legacy reports remain valid. Version 2 adds optional lifecycle evidence, structured TCP listeners, boot and Agent identity, mode and quality counters. Send one logical batch per second in up to 32 parts of 2,048 rows. Each request has a 230 ms timeout with one retry after 30 ms on transport errors, 408, 429 or 5xx. Up to four workers share a 630 ms deadline. Never retry a rejected expired window.
 
-Settle once 650 ms after the boundary. Missing nodes leave the current view. Physical availability is unknown. Late data, restarts and interruptions can cause gaps. Slow readers may skip frames. In-memory state includes pending reports, the latest Frame and a bounded Agent health cache. No historical query store is included.
+Settle once 650 ms after the boundary. Missing nodes leave the current view. Physical availability is unknown. Late data, restarts and interruptions can cause gaps. Slow readers may skip frames. In-memory state includes pending reports, the latest Frame and a bounded Agent health cache. The Server stores committed history separately in DuckDB.
 
 Group endpoint pairs in each window and scope loopback by node. Count each TX once on pairs, comparing against opposite RX. Use TX + RX for singles. Exclude conflicts with multiple candidates. ACK timing and observation changes can skew counts.
 
@@ -65,3 +65,35 @@ The [MoonBit codec](../wire/compact.mbt) encodes each fragment independently. Th
 The payload starts with ASCII `OLB1`, a single UTF-8 JSON Batch with empty rows, LF and a row count. Integers use canonical unsigned LEB128. Strings have a byte length and strict UTF-8 content. Each row contains two endpoints, owner, cookie, TX, RX and a flag byte. Bit 0 adds lifecycle instance, end time, role and actor. Bits 1 and 2 mean closed and reset.
 
 A host reference of zero defines the next string, indexed from one. Port code zero keeps a literal endpoint. Positive codes append a colon and the decimal value of the code minus one. Owner zero means unknown, one defines a PID, start ticks and name, and references begin at two. Actor and holder share the dictionary. The node and listener inventory stay in the envelope. Decoding rejects unknown references, overflow, invalid flags, truncation, trailing data and more than 2,048 rows. No dictionary survives the request.
+
+## Local history
+
+Keep `dist/lib/libduckdb.so` with the Server. Use a private writable working directory or set `OPENLEPUS_INSIGHT_DB` to an absolute database path in an existing private directory. The default is `insight.duckdb`. One process owns the file. Preserve its WAL on restart. The management listener has no login yet. Bind it to loopback and use a trusted tunnel.
+
+The [MoonBit encoder](../server/facts.mbt) consumes all matched flows before preview trimming. Store dimensions with the facts in each sealed window. Relationship IDs and detail ordinals are local to that second. Join using both ts and rid. Process keys include node, boot, PID, start ticks and name. Legacy data without reliable boot or process start evidence has window-local identity. Empty owners and service port zero indicate missing evidence. Endpoint ordering is independent of service role. A service side of 1 denotes A and 2 denotes B. Open counts track newly seen lifecycle instances between consecutive windows and can miss opens on initial observation or in Native mode.
+
+[Storage](../server/writer.mbt) queues at most ten windows and 16 MiB of encoded work. A single writer commits facts and cutoff together. Read lanes use independent connections to the same instance. The [native adapter](../server/duck.c) runs blocking DuckDB calls on worker threads and copies the result after completion. Only the event loop uses MoonBit runtime objects. Storage failures keep live service running and retry after two seconds. Missing timestamps are gaps. The transient dropped counter resets at restart.
+
+[Maintenance](../server/retention.mbt) labels seconds and minutes by their ending Unix second. Minute 120 contains seconds 61 through 120. Minute peaks use the maximum combined sample. Coverage counts only seconds with a row for the entity. Quality bits are 1 single, 2 skew, 4 unknown owner, 8 incomplete or conflicting and 16 detail shortened under pressure. Check overview and coverage alongside individual queries. Under pressure the detail horizon can shrink to 60 seconds. The database plus WAL threshold is 1,792 MiB and the temporary file setting is 256 MiB. Disk usage can exceed these targets. Deletion and checkpointing do not guarantee immediate file shrinkage.
+
+### Verification API
+
+Use GET on the management listener under `/api/history/`. Byte counters are decimal strings. The UI still uses the live endpoints.
+
+| Route | Result |
+| --- | --- |
+| status, bounds | Live and committed seconds, availability, pressure, sampled resource use and earliest retained windows |
+| overview, coverage | Global seconds and per-node health |
+| hosts, processes, topology, services | Aggregated directional traffic by entity or link |
+| relationships | Process pairs and service endpoints, with host and service_port filters for client attribution |
+| flows | Connection rows with both endpoints, cookies, instances, owners, service and flags |
+| rankings | Aggregates by scope with sort set to total, tx, rx or active |
+| trends | Series for scope global, host, link, process or service. Use step=60s for minutes |
+
+Use range=1m, 5m, 15m or 30m for seconds and range=24h for minute trends. Flows accept up to 5m. Use window for one slot or end for an inclusive fixed cutoff. Default page size is 100 and maximum is 500. Repeat end or window with offset to page through a stable sort. Restart the query when the requested page expires. URL-encode host, peer and process_id values. Reuse the process entity returned by processes as the opaque process_id. The API rejects invalid ranges with 400, overload with 429, unavailable reads with 503 and deadlines with 504.
+
+```sh
+curl 'http://127.0.0.1:19302/api/history/status'
+curl 'http://127.0.0.1:19302/api/history/relationships?host=db-01&service_port=5432&range=15m'
+curl 'http://127.0.0.1:19302/api/history/trends?scope=global&range=24h&limit=500'
+```

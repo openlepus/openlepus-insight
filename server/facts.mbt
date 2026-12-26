@@ -93,6 +93,8 @@ struct History {
   mut bytes : Int64
   mut pressure : Bool
   mut cleaned : UInt64
+  readers : FixedArray[Bool]
+  mut waiting : Int32
   mut ready : Bool
   mut dropped : UInt64
 }
@@ -108,6 +110,8 @@ fn history() -> History {
     bytes: 0L,
     pressure: false,
     cleaned: 0UL,
+    readers: FixedArray::make(2, false),
+    waiting: 0,
     ready: false,
     dropped: 0UL,
   }

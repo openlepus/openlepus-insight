@@ -41,6 +41,38 @@ async test "durable windows do not double charge replay or lose historical servi
   let silent = merge(50UL, {})
   h.persist(50UL, h.encode(silent, []))
   h.maintain(":memory:", 60UL)
+  for
+    path in [
+      "bounds", "overview", "coverage", "flows", "relationships?service_port=80",
+      "trends", "rankings", "hosts", "processes?host=a", "services", "topology",
+    ] {
+    let (code, _) = h.read(path, 60UL)
+    assert_eq(code, 200)
+  }
+  assert_eq(
+    execute(1, command("SELECT peak_total FROM trend_1m WHERE kind='global'")),
+    "147",
+  )
+  h.committed = 60UL
+  let (ok, rows) = h.read("trends?range=24h", 60UL)
+  assert_eq(ok, 200)
+  assert_true(rows.contains("peak_total"))
+  assert_true(h.read("services?service_port=80", 60UL).1.contains(":80"))
+  assert_eq(
+    h.read("services?service_port=81", 60UL).1,
+    "{\"end\":\"60\",\"rows\":[]}",
+  )
+  assert_eq(h.read("flows?window=10", 310UL).0, 400)
+  assert_eq(h.read("flows?limit=501", 60UL).0, 400)
+  assert_eq(
+    h.read("flows?service_port=5433", 60UL).1,
+    "{\"end\":\"60\",\"rows\":[]}",
+  )
+  @async.with_task_group(fn(g) {
+    for _ in 0..<5 {
+      g.spawn_bg(async fn() { assert_eq(h.read("hosts", 60UL).0, 200) })
+    }
+  })
   assert_eq(
     execute(1, command("SELECT observed FROM trend_1m WHERE kind='global'")),
     "1",

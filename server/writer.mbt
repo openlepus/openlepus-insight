@@ -62,6 +62,9 @@ async fn History::writer(self : History, path : String) -> Unit {
       e => {
         self.ready = false
         println("history unavailable: \{e}")
+        while self.readers[0] || self.readers[1] {
+          @async.sleep(5)
+        }
         close_db()
         @async.sleep(2000)
       }
