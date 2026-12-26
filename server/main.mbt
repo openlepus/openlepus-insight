@@ -121,6 +121,10 @@ async fn run() -> Unit {
             answer(c, 200, "text/javascript; charset=utf-8", js)
           (Get, "/style.css") => answer(c, 200, "text/css; charset=utf-8", css)
           (Get, "/web.wasm") => answer(c, 200, "application/wasm", wasm)
+          (Get, path) if path.has_prefix("/api/history/") => {
+            let (code, body) = h.read(path[13:].to_owned(), store.closed_window)
+            answer(c, code, "application/json", body)
+          }
           (Get, "/snapshot") =>
             answer(
               c,

@@ -18,6 +18,8 @@ Agent 默认使用紧凑二进制格式上报。连接旧版 Server 时，可设
 
 ![五节点模拟网络，选中的网关与服务之间有两条连接](docs/topology.png)
 
+Server 保留 5 分钟连接明细、30 分钟秒级聚合和 24 小时分钟趋势。请保留 Server 旁的 `lib/libduckdb.so`，存储设置和验证方法见[历史查询接口](docs/architecture.md#local-history)。
+
 ## 本机体验
 
 按[开发说明](docs/development.md)准备 Linux 构建环境。在仓库根目录执行以下命令。令牌只需在本机示例的两个进程间共享。

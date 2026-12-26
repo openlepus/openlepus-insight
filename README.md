@@ -12,6 +12,8 @@ On Linux 5.15+ the Agent defaults to `OPENLEPUS_INSIGHT_MODE=auto`. It combines 
 
 Agents use compact uploads by default. Set `OPENLEPUS_INSIGHT_FORMAT=json` to keep sending JSON to a previous Server. The new Server accepts both formats on the same port.
 
+The Server retains five minutes of TCP details, 30 minutes of one-second aggregates and 24 hours of minute trends. Keep `lib/libduckdb.so` beside the Server. See the [history API](docs/architecture.md#local-history) for verification and storage settings.
+
 ## Try it locally
 
 Prepare a Linux build environment using the [development guide](docs/development.md). Run these commands from the repository root.
