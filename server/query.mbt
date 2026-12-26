@@ -31,7 +31,9 @@ fn params(path : String) -> (String, Map[String, String]) raise {
       let k = key.to_owned()
       guard [
           "range", "end", "window", "step", "scope", "host", "service_port", "process_id",
-          "sort", "limit", "offset", "peer",
+          "sort", "limit", "offset", "peer", "start", "other", "other_process", "search",
+          "proc_a", "proc_b", "svc", "svc_ip", "svc_port", "min_bytes", "quality",
+          "direction", "service_ip", "agent",
         ].contains(k) &&
         !args.contains(k) else {
         fail("parameter")
@@ -61,13 +63,16 @@ fn plan(
     !(p.contains("window") && p.contains("end")) else {
     fail("range")
   }
-  let series = route == "trends"
+  let series = ["trends", "inventory", "series"].contains(route)
   let minutes = series &&
     (arg("step", "1s") == "60s" || arg("range", "") == "24h")
   let detail = route == "flows" || route == "conflicts"
   let limit = @string.parse_int(arg("limit", "100")[:])
   let offset = @string.parse_int(arg("offset", "0")[:])
-  guard limit > 0 && limit <= 500 && offset >= 0 && offset <= 1000000 else {
+  guard limit > 0 &&
+    limit <= (if route == "overview" || route == "series" { 1800 } else { 500 }) &&
+    offset >= 0 &&
+    offset <= 1000000 else {
     fail("page")
   }
   guard offset == 0 || p.contains("window") || p.contains("end") else {
@@ -89,7 +94,17 @@ fn plan(
   guard end <= committed && end <= now && span <= cap else { fail("time") }
   let aligned = if minutes { end / 60UL * 60UL } else { end }
   let lower = now - now.min(cap)
-  let begin = if p.contains("window") {
+  let begin = if p.get("start") is Some(t) {
+    let first = @string.parse_uint64(t[:])
+    guard !p.contains("window") &&
+      p.contains("end") &&
+      first > lower &&
+      first <= aligned &&
+      aligned - first < cap else {
+      fail("start")
+    }
+    first - 1UL
+  } else if p.contains("window") {
     aligned - aligned.min(if minutes { 60UL } else { 1UL })
   } else {
     aligned - aligned.min(span)
@@ -107,6 +122,66 @@ fn plan(
   }
   if proc is Some(s) {
     filters += " AND (proc_a=\{s} OR proc_b=\{s})"
+  }
+  if p.get("other") is Some(name) {
+    guard host is Some(h) else { fail("pair") }
+    let peer = literal(name)
+    filters += " AND ((host_a=\{h} AND host_b=\{peer}) OR (host_b=\{h} AND host_a=\{peer}))"
+  }
+  if p.get("other_process") is Some(name) {
+    guard proc is Some(id) else { fail("process pair") }
+    let peer = literal(name)
+    filters += " AND ((proc_a=\{id} AND proc_b=\{peer}) OR (proc_b=\{id} AND proc_a=\{peer}))"
+  }
+  if p.get("service_ip") is Some(ip) {
+    filters += " AND service_ip=" + literal(ip)
+  }
+  for
+    (k, col) in [
+      ("proc_a", "proc_a"),
+      ("proc_b", "proc_b"),
+      ("svc", "service_host"),
+      ("svc_ip", "service_ip"),
+    ] {
+    if p.get(k) is Some(v) {
+      guard v.has_prefix(".") else { fail("dimension") }
+      filters += " AND " + col + "=" + literal(v[1:].to_owned())
+    }
+  }
+  if p.get("svc_port") is Some(v) {
+    let port = @string.parse_int(v[:])
+    guard port >= 0 && port <= 65535 else { fail("port") }
+    filters += " AND service_port=\{port}"
+  }
+  if route == "flows" {
+    if p.get("agent") is Some(status) {
+      guard [
+        "online", "impaired", "delayed", "late", "offline", "recovered", "incomplete",
+      ].contains(status) else {
+        fail("agent")
+      }
+      filters += " AND EXISTS (SELECT 1 FROM agent_1s a WHERE a.ts=f.ts AND a.node IN (r.host_a,r.host_b) AND a.health=" +
+        literal(status) +
+        ")"
+    }
+    if p.get("search") is Some(q) {
+      filters += " AND contains(lower(concat_ws(' ',host_a,host_b,proc_a,proc_b,ip_a,ip_b,port_a,port_b,service_port)),lower(" +
+        literal(q) +
+        "))"
+    }
+    if p.get("min_bytes") is Some(raw) {
+      let min = @string.parse_uint64(raw[:])
+      filters += " AND f.ab::UHUGEINT+f.ba>=\{min}"
+    }
+    filters += match arg("quality", "all") {
+      "single" => " AND (f.quality&1)>0"
+      "skew" => " AND (f.quality&2)>0"
+      "unknown" => " AND (f.quality&4)>0"
+      "closed" => " AND f.closed=1"
+      "paired" => " AND (f.quality&1)=0"
+      "all" => ""
+      _ => fail("quality")
+    }
   }
   if p.get("service_port") is Some(v) {
     let port = @string.parse_int(v[:])
@@ -147,6 +222,9 @@ fn plan(
     }
   }
   if p.get("peer") is Some(v) {
+    if scope == "link" && host is Some(h) {
+      cond += " AND entity=" + h
+    }
     cond += " AND peer=" + literal(v)
   }
   if p.get("peer_port") is Some(v) {
@@ -161,7 +239,32 @@ fn plan(
     "active" => "max(active)"
     _ => fail("sort")
   }
+  let flow_order = (match arg("sort", "") {
+      "total" => "(f.ab::UHUGEINT+f.ba)"
+      "tx" => "f.ab"
+      "rx" => "f.ba"
+      "active" => "(1-f.closed)"
+      _ => "ts"
+    }) +
+    (if arg("direction", "desc") == "asc" { " ASC" } else { " DESC" })
+  let last = if minutes {
+    "max(active_max)"
+  } else {
+    "coalesce(sum(active) FILTER (ts=\{aligned}),0)"
+  }
   let sql = match route {
+    "inventory" =>
+      "SELECT kind,entity,peer,sum(tx::HUGEINT)::VARCHAR AS tx,sum(rx::HUGEINT)::VARCHAR AS rx,\{last} AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality FROM \{table} WHERE \{time} AND kind IN ('host','link','process','service') GROUP BY kind,entity,peer ORDER BY kind,entity,peer"
+    "series" => {
+      let detail_cols = if minutes {
+        "peak_total::VARCHAR AS peak,peak_ts,observed,active_max AS active"
+      } else {
+        "(tx::UHUGEINT+rx)::VARCHAR AS peak,ts AS peak_ts,1 AS observed,active"
+      }
+      "SELECT ts,sum_tx, sum_rx,peak,peak_ts,observed,active,quality FROM (SELECT ts,tx::VARCHAR AS sum_tx,rx::VARCHAR AS sum_rx,\{detail_cols},quality \{source}) ORDER BY ts"
+    }
+    "health" =>
+      "SELECT node,arg_max(health,ts) AS health,max(ts) AS ts,count(*) AS samples FROM agent_1s WHERE \{time} GROUP BY node ORDER BY node"
     "bounds" =>
       "SELECT min(ts) FILTER (ts>\{now}::BIGINT-1800) AS first_second,min(ts) FILTER (ts>\{now}::BIGINT-300 AND (quality & 16)=0) AS first_detail,(SELECT min(ts) FROM trend_1m WHERE ts>\{now}::BIGINT-86400) AS first_minute FROM window_1s WHERE ts<=\{aligned}"
     "overview" =>
@@ -169,10 +272,12 @@ fn plan(
     "conflicts" =>
       "SELECT ts,node,evidence::JSON AS observation FROM conflict_1s WHERE \{time} ORDER BY ts DESC,ordinal"
     "coverage" => "SELECT * FROM agent_1s WHERE \{time} ORDER BY ts,node"
+    "pair_series" =>
+      "SELECT ts,sum(ab)::VARCHAR AS sum_tx,sum(ba)::VARCHAR AS sum_rx,1 AS observed,bit_or(quality) AS quality FROM relationship_1s WHERE \{time}\{filters} GROUP BY ts ORDER BY ts"
     "flows" =>
-      "SELECT f.* REPLACE(cookie_a::VARCHAR AS cookie_a,cookie_b::VARCHAR AS cookie_b,instance_a::VARCHAR AS instance_a,instance_b::VARCHAR AS instance_b,f.ab::VARCHAR AS ab,f.ba::VARCHAR AS ba),host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side FROM retained_flow f JOIN relationship_1s r USING(ts,rid) WHERE \{time}\{filters} ORDER BY ts DESC,fid"
+      "SELECT f.* REPLACE(cookie_a::VARCHAR AS cookie_a,cookie_b::VARCHAR AS cookie_b,instance_a::VARCHAR AS instance_a,instance_b::VARCHAR AS instance_b,f.ab::VARCHAR AS ab,f.ba::VARCHAR AS ba),host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side FROM retained_flow f JOIN relationship_1s r USING(ts,rid) WHERE \{time}\{filters} ORDER BY \{flow_order},ts DESC,fid"
     "relationships" =>
-      "SELECT host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side,sum(ab)::VARCHAR AS ab,sum(ba)::VARCHAR AS ba,arg_max(active,ts) AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality FROM relationship_1s WHERE \{time}\{filters} GROUP BY ALL ORDER BY sum(ab)+sum(ba) DESC,1,2,3,4,5,6,7,8"
+      "SELECT host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side,sum(ab)::VARCHAR AS ab,sum(ba)::VARCHAR AS ba,coalesce(sum(active) FILTER (ts=\{aligned}),0) AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality FROM relationship_1s WHERE \{time}\{filters} GROUP BY ALL ORDER BY sum(ab)+sum(ba) DESC,1,2,3,4,5,6,7,8"
     "trends" => {
       let extra = if minutes {
         ",peak_tx::VARCHAR AS peak_tx,peak_rx::VARCHAR AS peak_rx,peak_total::VARCHAR AS peak_total"

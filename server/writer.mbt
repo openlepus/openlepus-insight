@@ -1,5 +1,10 @@
 ///|
-fn History::offer(self : History, f : @wire.Frame, flows : Array[Flow]) -> Unit {
+fn History::offer(
+  self : History,
+  f : @wire.Frame,
+  flows : Array[Flow],
+  summary? : Array[@wire.Relation],
+) -> Unit {
   if f.window <= self.committed || f.window <= self.last {
     return
   }
@@ -9,7 +14,7 @@ fn History::offer(self : History, f : @wire.Frame, flows : Array[Flow]) -> Unit 
     self.previous.clear()
     return
   }
-  let data = self.encode(f, flows)
+  let data = self.encode(f, flows, summary?)
   if self.pending + data.length() > 16777216 {
     self.dropped += 1UL
     println("history dropped windows: \{self.dropped}")

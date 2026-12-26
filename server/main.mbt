@@ -136,7 +136,7 @@ async fn run() -> Unit {
                 store.data
               },
             )
-          (Get, "/events") => {
+          (Get, stream) if stream == "/events" || stream == "/events/summary" => {
             c.send_response(200, "OK", extra_headers={
               "Content-Type": "text/event-stream",
               "Cache-Control": "no-cache",
@@ -148,7 +148,12 @@ async fn run() -> Unit {
             while true {
               if last != store.closed_window && store.data != "" {
                 last = store.closed_window
-                let event = "id: \{last}\ndata: \{store.data}\n\n"
+                let payload = if stream == "/events" {
+                  store.data
+                } else {
+                  store.summary
+                }
+                let event = "id: \{last}\ndata: \{payload}\n\n"
                 @async.with_timeout(2000, async fn() {
                   c.write(event)
                   c.flush()

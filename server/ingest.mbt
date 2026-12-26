@@ -15,6 +15,7 @@ struct Store {
   uploads : Map[UInt64, Map[String, Assembly]]
   health : Map[String, @wire.AgentState]
   rejected : Map[String, UInt64]
+  mut summary : String
   mut data : String
 }
 
@@ -26,6 +27,7 @@ fn Store::new(window : UInt64) -> Store {
     uploads: Map([]),
     health: Map([]),
     rejected: Map([]),
+    summary: "",
     data: "",
   }
 }
@@ -233,7 +235,43 @@ fn Store::settle(self : Store, w : UInt64, sink? : History) -> @wire.Frame {
   let flows = []
   let frame = merge(w, complete, flows~)
   if sink is Some(h) {
-    h.offer({ ..frame, agents: states, }, flows)
+    let relations = []
+    h.offer({ ..frame, agents: states, }, flows, summary=relations)
+    if relations.is_empty() && !flows.is_empty() {
+      live_only(w, flows, relations)
+    }
+    let listening : Map[String, Array[String]] = Map([])
+    for node, batch in complete {
+      let boot = match batch.report {
+        Some(m) => m.boot
+        None => ""
+      }
+      for port in batch.services.unwrap_or([]) {
+        for o in port.owners {
+          let epoch = if boot == "" || o.start == 0UL {
+            "legacy-\{w}"
+          } else {
+            boot
+          }
+          let id = @json.to_json((node, epoch, o.pid, o.start, o.name)).stringify()
+          if !listening.contains(id) {
+            listening[id] = []
+          }
+          listening[id].push("\{port.protocol} \{port.address}:\{port.port}")
+        }
+      }
+    }
+    let summary : @wire.Summary = {
+      window: w,
+      raw: frame.raw,
+      unique: frame.unique,
+      conflicts: frame.conflicts,
+      agents: states,
+      hosts: frame.hosts,
+      relations,
+      listening,
+    }
+    self.summary = @json.to_json(summary).stringify()
   }
   { ..frame, agents: states, }
 }
