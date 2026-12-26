@@ -112,10 +112,18 @@ fn plan(
     aligned - aligned.min(span)
   }
   guard aligned > lower &&
-    (!p.contains("offset") || begin >= lower || !p.contains("end")) else {
+    (detail || !p.contains("offset") || begin >= lower || !p.contains("end")) else {
     fail("expired")
   }
-  let time = "ts>\{begin.max(lower)} AND ts<=\{aligned}"
+  // The default rolling range can advance its lower bound while queued.
+  // Explicit intervals and subsequent pages must keep their original bounds.
+  let rolling = detail && !p.contains("end") && !p.contains("window")
+  if detail && !rolling && begin < lower {
+    return (aligned, "SELECT 'partial'")
+  }
+  let floor = "(SELECT cutoff::BIGINT-300 FROM meta)"
+  let time = "ts>\{begin.max(lower)} AND ts<=\{aligned}" +
+    (if rolling { " AND ts>\{floor}" } else { "" })
   let host = p.get("host").map(literal)
   let proc = p.get("process_id").map(literal)
   let mut filters = ""
@@ -296,8 +304,8 @@ fn plan(
   // Read the pressure markers in the same DuckDB snapshot as the page.
   // Never silently return an incomplete ranking or a misleading empty page.
   let query = if detail {
-    let floor = "(SELECT cutoff::BIGINT-300 FROM meta)"
-    "SELECT CASE WHEN \{aligned}<=\{floor} OR bool_and((quality&16)>0) THEN 'expired' WHEN \{begin.max(lower)}<\{floor} OR bool_or((quality&16)>0) THEN 'partial' ELSE (\{page}) END FROM window_1s WHERE \{time}"
+    let crossed = if rolling { "false" } else { "\{begin.max(lower)}<\{floor}" }
+    "SELECT CASE WHEN \{aligned}<=\{floor} OR bool_and((quality&16)>0) THEN 'expired' WHEN \{crossed} OR bool_or((quality&16)>0) THEN 'partial' ELSE (\{page}) END FROM window_1s WHERE \{time}"
   } else {
     page
   }

@@ -305,5 +305,16 @@ async fn check_holder_and_cutoff() -> Unit {
   assert_eq(h.read("inventory?step=60s&end=120", 121UL).0, 400)
   assert_true(h.read("series?step=60s", 121UL).1.contains("\"end\":\"60\""))
   ignore(execute(0, command("UPDATE meta SET cutoff=310")))
+  h.committed = 309UL
   assert_eq(h.read("flows?window=10", 309UL).0, 410)
+  assert_eq(h.read("flows?start=10&end=12", 309UL).0, 410)
+  for suffix in ["", "&offset=1"] {
+    assert_eq(
+      h.read("flows?end=309&range=5m" + suffix, 310UL),
+      (410, "{\"error\":\"partial\"}"),
+    )
+  }
+  let (status, page) = h.read("flows", 309UL)
+  assert_eq(status, 200)
+  assert_true(page.contains("\"ts\":11") && !page.contains("\"ts\":10"))
 }
