@@ -67,9 +67,11 @@ async fn probe() -> Unit {
 
 ///|
 async fn build() -> Unit {
-  Cmd("moon", ["build", "--target", "native", "--release"]).run()
+  native(["build", "--target", "native", "--release"])
   Cmd("moon", ["build", "web", "--target", "wasm-gc", "--release"]).run()
   Cmd("mkdir", ["-p", "dist"]).run()
+  Cmd("mkdir", ["-p", "dist/lib"]).run()
+  Cmd("cp", ["--remove-destination", ".local/storage/libduckdb.so", "dist/lib/"]).run()
   for name in ["agent", "server", "bench", "example"] {
     let dest = if name == "agent" || name == "server" {
       "openlepus-insight-" + name
@@ -81,6 +83,9 @@ async fn build() -> Unit {
       "dist/" + dest,
     ]).run()
   }
+  Cmd("patchelf", [
+    "--set-rpath", "$ORIGIN/lib", "dist/openlepus-insight-server",
+  ]).run()
   Cmd("cp", [
     "_build/wasm-gc/release/build/web/web.wasm", "web/bridge.js", "web/style.css",
     "dist/",
@@ -90,11 +95,12 @@ async fn build() -> Unit {
 ///|
 async fn main {
   probe()
+  database()
   match @env.args()[1:] {
     ["build"] => build()
     ["test"] =>
       for task in ["check", "test"] {
-        Cmd("moon", [task, "--target", "native"]).run()
+        native([task, "--target", "native"])
         Cmd("moon", [task, "web", "--target", "wasm-gc"]).run()
       }
     ["lab"] => {
@@ -104,4 +110,58 @@ async fn main {
     }
     _ => fail("usage: moon run build.mbtx -- build|test|lab")
   }
+}
+
+///|
+async fn database() -> Unit {
+  let machine = Cmd("uname", ["-m"]).output()
+  machine.check()
+  let (arch, sha) = match machine.stdout().trim().to_owned() {
+    "x86_64" =>
+      (
+        "amd64", "b845005f5132a7d8180057c35e14a7626632258782f871a90861b19c1c03841b",
+      )
+    "aarch64" =>
+      (
+        "arm64", "b72ed9f05003f5e9d2015f7ceada6416b377d9dd33169cdde3c9e33897856eee",
+      )
+    _ => fail("DuckDB architecture")
+  }
+  let dir = ".local/storage"
+  Cmd("mkdir", ["-p", dir]).run()
+  let file = "libduckdb-linux-" + arch + ".zip"
+  let path = dir + "/" + file
+  if Cmd("test", ["-f", path]).status() != 0 {
+    Cmd("curl", [
+      "-fLsS",
+      "--retry",
+      "3",
+      "https://github.com/duckdb/duckdb/releases/download/v1.5.6/" + file,
+      "-o",
+      path + ".part",
+    ]).run()
+    Cmd("mv", [path + ".part", path]).run()
+  }
+  let digest = Cmd("sha256sum", [path]).output()
+  digest.check()
+  guard digest.stdout().has_prefix(sha + " ") else {
+    fail("DuckDB checksum mismatch")
+  }
+  Cmd("unzip", ["-oq", path, "duckdb.h", "libduckdb.so", "-d", dir]).run()
+}
+
+///|
+async fn native(args : Array[String]) -> Unit {
+  let wd = Cmd("pwd", []).output()
+  wd.check()
+  let libs = wd.stdout().trim().to_owned() + "/.local/storage"
+  Cmd(
+    "moon",
+    args,
+    env={
+      "LIBRARY_PATH": libs + ":" + env("LIBRARY_PATH", ""),
+      "LD_LIBRARY_PATH": libs + ":" + env("LD_LIBRARY_PATH", ""),
+    },
+    inherit_env=true,
+  ).run()
 }
