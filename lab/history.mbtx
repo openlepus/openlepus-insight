@@ -1,0 +1,95 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/http",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+async fn get(path : String) -> String {
+  let (r, data) = @http.get("http://127.0.0.1:19302/api/history/" + path)
+  guard r.code == 200 else { fail("GET \{path} HTTP \{r.code}") }
+  data.text()
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, out] else {
+    fail("supply a new absolute output directory")
+  }
+  guard out.has_prefix("/") else { fail("absolute path required") }
+  @fs.mkdir(out)
+  let env = {
+    "OPENLEPUS_INSIGHT_TOKEN": "local-synthetic-benchmark",
+    "OPENLEPUS_INSIGHT_DB": out + "/history.duckdb",
+  }
+  let mut last = ""
+  for phase in 0..<2 {
+    @async.with_task_group(async fn(g) {
+      let server = @process.spawn(
+        g,
+        @env.get_env_var("INSIGHT_BINARY").unwrap_or(
+          "./openlepus-insight-server",
+        ),
+        ["127.0.0.1:19301", "127.0.0.1:19302"],
+        extra_env=env,
+        cwd="dist",
+        cancel_handler=@process.hard_cancel(),
+      )
+      defer server.cancel()
+      @async.sleep(2100)
+      guard server.try_wait() is None else { fail("server failed") }
+      println(get("status"))
+      if phase == 0 {
+        let client = @process.spawn(g, "./bench", [], extra_env=env, cwd="dist")
+        let times = []
+        let mut peak = 0
+        while client.try_wait() is None {
+          @async.with_task_group(fn(group) {
+            for
+              path in [
+                "rankings?scope=process", "topology", "relationships", "flows", "trends",
+              ] {
+              group.spawn_bg(async fn() {
+                let start = @env.now()
+                ignore(get(path))
+                times.push((@env.now() - start).to_int())
+              })
+            }
+          })
+          let s : Map[String, Json] = @json.from_json(
+            @json.parse(get("status")),
+          )
+          let rss : Int32 = @json.from_json(s["rss_mib"])
+          peak = peak.max(rss)
+          @async.sleep(300)
+        }
+        guard client.wait() == 0 else { fail("load generator") }
+        @async.sleep(800)
+        times.sort()
+        println(
+          "queries=\{times.length()} p95_ms=\{times[times.length()*95/100]} rss_mib=\{peak}",
+        )
+        let summary : Map[String, Json] = @json.from_json(
+          @json.parse(get("overview?range=1m")),
+        )
+        let rows : Array[Map[String, Json]] = @json.from_json(summary["rows"])
+        for row in rows {
+          if row["unique_bytes"] == "12800000" {
+            last = row["ts"].stringify()
+          }
+        }
+        guard last != "" else { fail("missing committed load") }
+        println(get("status"))
+      } else {
+        let data = get("overview?window=" + last)
+        guard data.contains("12800000") else { fail("missing recovery window") }
+        println("recovered committed window")
+      }
+    })
+  }
+}

@@ -62,7 +62,7 @@ async fn open_db(path : String) -> Unit {
     execute(
       0,
       command(
-        "SET threads=2; SET memory_limit='192MiB'; SET max_temp_directory_size='256MiB'; SET enable_external_access=false",
+        "SET threads=2; SET checkpoint_threshold='64MiB'; SET memory_limit='192MiB'; SET max_temp_directory_size='256MiB'; SET enable_external_access=false",
       ),
     ),
   )

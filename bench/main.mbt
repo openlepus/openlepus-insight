@@ -72,7 +72,7 @@ async fn main {
   println(
     "nodes,rows_per_node,iteration,body_bytes,post_all_ms,sse_after_boundary_ms,unique_bytes",
   )
-  for (count, n) in [(2, 10), (10, 200), (40, 500)] {
+  for (count, n) in [(2, 10), (10, 200), (40, 500), (50, 400)] {
     let posts = []
     let events = []
     for iter = 0; iter < 14; iter = iter + 1 {

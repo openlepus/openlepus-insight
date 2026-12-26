@@ -64,7 +64,7 @@ fn plan(
   let series = route == "trends"
   let minutes = series &&
     (arg("step", "1s") == "60s" || arg("range", "") == "24h")
-  let detail = route == "flows"
+  let detail = route == "flows" || route == "conflicts"
   let limit = @string.parse_int(arg("limit", "100")[:])
   let offset = @string.parse_int(arg("offset", "0")[:])
   guard limit > 0 && limit <= 500 && offset >= 0 && offset <= 1000000 else {
@@ -166,6 +166,8 @@ fn plan(
       "SELECT min(ts) FILTER (ts>\{now}::BIGINT-1800) AS first_second,min(ts) FILTER (ts>\{now}::BIGINT-300 AND (quality & 16)=0) AS first_detail,(SELECT min(ts) FROM trend_1m WHERE ts>\{now}::BIGINT-86400) AS first_minute FROM window_1s WHERE ts<=\{aligned}"
     "overview" =>
       "SELECT * REPLACE(raw_bytes::VARCHAR AS raw_bytes,unique_bytes::VARCHAR AS unique_bytes) FROM window_1s WHERE \{time} ORDER BY ts"
+    "conflicts" =>
+      "SELECT ts,node,evidence::JSON AS observation FROM conflict_1s WHERE \{time} ORDER BY ts DESC,ordinal"
     "coverage" => "SELECT * FROM agent_1s WHERE \{time} ORDER BY ts,node"
     "flows" =>
       "SELECT f.* REPLACE(cookie_a::VARCHAR AS cookie_a,cookie_b::VARCHAR AS cookie_b,instance_a::VARCHAR AS instance_a,instance_b::VARCHAR AS instance_b,f.ab::VARCHAR AS ab,f.ba::VARCHAR AS ba),host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side FROM flow_1s f JOIN relationship_1s r USING(ts,rid) WHERE \{time}\{filters} ORDER BY ts DESC,fid"
