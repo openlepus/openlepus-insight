@@ -112,3 +112,29 @@ test "topology retains all parallel connections beyond leaderboard" {
   )
   assert_true(f.links[0].ab + f.links[0].ba == f.unique)
 }
+
+///|
+test "service evidence and process incarnations survive the preview limit" {
+  let (a, b) = fixture()
+  let flows = []
+  let listener : @wire.Listener = {
+    address: "192.0.2.2",
+    protocol: "tcp",
+    port: 80,
+    owners: [],
+  }
+  let db = { ..b, services: Some([listener]), }
+  ignore(merge(10UL, { "a": a, "b": db }, flows~))
+  assert_true(flows[0].service == Some(flows[0].b))
+  let row = a.rows[0]
+  let owner = { ..row.owner.unwrap(), start: 19UL, }
+  let rows = Array::makei(101, i => {
+    ..row,
+    owner: Some(owner),
+    src: "[192.0.2.1]:\{i+1}",
+  })
+  let frame = merge(11UL, { "a": { ..a, rows, } }, flows~)
+  assert_true(frame.edges.length() == 100 && flows.length() == 102)
+  assert_true(flows[1].service is None && flows[1].a.owner != flows[0].a.owner)
+  assert_true(flows[1].ab == 123UL && flows[1].ba == 24UL)
+}

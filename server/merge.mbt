@@ -27,7 +27,11 @@ fn loopback(s : String) -> Bool {
 }
 
 ///|
-fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
+fn merge(
+  window : UInt64,
+  batches : Map[String, @wire.Batch],
+  flows? : Array[Flow],
+) -> @wire.Frame {
   let index : Map[(String, String, String), Pair] = Map([])
   let nodes = []
   let ambiguous : Array[Side] = []
@@ -118,6 +122,9 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
             "paired"
           },
         })
+        if flows is Some(out) {
+          out.push(canonical(a, Some(b), edges[edges.length() - 1], batches))
+        }
         connect(groups, a.node, b.node, false, edges[edges.length() - 1])
       }
       (Some(a), None) | (None, Some(a)) => {
@@ -136,6 +143,9 @@ fn merge(window : UInt64, batches : Map[String, @wire.Batch]) -> @wire.Frame {
           a.row.dst[:i + 1].to_owned()
         } else {
           a.row.dst
+        }
+        if flows is Some(out) {
+          out.push(canonical(a, None, edges[edges.length() - 1], batches))
         }
         connect(groups, a.node, peer, true, edges[edges.length() - 1])
       }
