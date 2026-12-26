@@ -78,9 +78,6 @@ async fn build() -> Unit {
     } else {
       name
     }
-    Cmd("patchelf", [
-      "--set-rpath", "$ORIGIN/lib", "dist/openlepus-insight-server",
-    ]).run()
     Cmd("cp", [
       "_build/native/release/build/\{name}/\{name}.exe",
       "dist/" + dest,
