@@ -1,5 +1,8 @@
 ///|
 async test "durable windows do not double charge replay or lose historical service evidence" {
+  if @env.get_env_var("INSIGHT_LAB_DIR") is Some(dir) {
+    measure(dir)
+  }
   check_driver()
   defer close_db()
   let h = history()
@@ -38,6 +41,9 @@ async test "durable windows do not double charge replay or lose historical servi
   assert_eq(h.queue.length(), 10)
   assert_eq(h.dropped, 2UL)
   assert_true(rss_mib() > 0)
+  let collision = merge(41UL, { "a": { ..a, rows: [a.rows[0], a.rows[0]], } })
+  h.persist(41UL, h.encode(collision, []))
+  assert_true(h.read("conflicts?window=41", 41UL).1.contains("observation"))
   let silent = merge(50UL, {})
   h.persist(50UL, h.encode(silent, []))
   h.maintain(":memory:", 60UL)

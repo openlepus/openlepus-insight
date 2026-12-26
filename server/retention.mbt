@@ -35,6 +35,7 @@ fn maintenance(w : UInt64, prior : UInt64, pressure : Bool) -> String {
       sql += "UPDATE window_1s SET quality=quality|16 WHERE ts<=\{w}::BIGINT-60 AND ts>\{w}::BIGINT-300;"
     }
     sql += "DELETE FROM flow_1s WHERE ts<=\{w}::BIGINT-\{seconds};"
+    sql += "DELETE FROM conflict_1s WHERE ts<=\{w}::BIGINT-\{seconds};"
   }
   sql + "COMMIT"
 }

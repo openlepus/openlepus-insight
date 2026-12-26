@@ -86,6 +86,7 @@ Use GET on the management listener under `/api/history/`. Byte counters are deci
 | overview, coverage | Global seconds and per-node health |
 | hosts, processes, topology, services | Aggregated directional traffic by entity or link |
 | relationships | Process pairs and service endpoints, with host and service_port filters for client attribution |
+| conflicts | Five minutes of ambiguous observations, excluded from deduplicated totals |
 | flows | Connection rows with both endpoints, cookies, instances, owners, service and flags |
 | rankings | Aggregates by scope with sort set to total, tx, rx or active |
 | trends | Series for scope global, host, link, process or service. Use step=60s for minutes |

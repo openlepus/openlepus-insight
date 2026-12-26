@@ -264,6 +264,17 @@ fn History::encode(
   self.previous = live
   self.last = w
   b.write_byte(0)
+  if !f.ambiguous.is_empty() {
+    ctext(b, "conflict_1s")
+    for i, side in f.ambiguous {
+      number(b, w)
+      count(b, i)
+      field(b, side.node)
+      field(b, @json.to_json(side.row).stringify())
+      b.write_byte(4)
+    }
+    b.write_byte(0)
+  }
   ctext(b, "relationship_1s")
   for k, t in rels {
     number(b, w)
@@ -279,7 +290,7 @@ fn History::encode(
   }
   b.write_byte(0)
   ctext(b, "metric_1s")
-  if !f.hosts.is_empty() {
+  if !f.hosts.is_empty() && (f.conflicts == 0 || !flows.is_empty()) {
     metrics[("global", "", "")] = global
   }
   for k, t in metrics {

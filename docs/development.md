@@ -75,3 +75,5 @@ POST excludes generation. SSE includes the 650 ms wait and parsing. The largest 
 ## Independent history storage experiment
 
 See the [MoonBit storage lab](../lab/storage/README.md) for isolated Linux benchmarks, dependency setup and results. The Server now bundles DuckDB in dist/lib. Keep this directory beside the Server. The Agent is independent.
+
+For embedded storage, concurrent HTTP reads and forced restart checks, see [Server history verification](../lab/history.md).
