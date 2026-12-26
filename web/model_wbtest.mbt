@@ -59,3 +59,72 @@ test "dense graph keeps host identities independent from ranking" {
   assert_eq(g.ids.length(), 50)
   assert_eq(g.points.length(), 50)
 }
+
+///|
+test "history removes committed holes and keeps the uncommitted tail" {
+  let m = Map([])
+  let v = sample({ "unique_bytes": "147", "reporting": 2 })
+  m[101] = v
+  m[103] = v
+  reconcile_series(
+    m,
+    [
+      { "ts": 100, "unique_bytes": "10", "reporting": 2 },
+      { "ts": 102, "unique_bytes": "20", "reporting": 2 },
+    ],
+    103,
+    102,
+    1800,
+  )
+  assert_false(m.contains(101))
+  assert_eq(m[102].tx, 20UL)
+  assert_eq(m[103].tx, 147UL)
+}
+
+///|
+test "manual time follows end-labelled minutes and rollup lags commit" {
+  assert_eq(bucket_end(95, 60), 120)
+  assert_eq(bucket_end(120, 60), 120)
+  assert_eq(bucket_end(121, 1), 121)
+  let span = s.span
+  s.span = 86400
+  s.committed = 121
+  s.rolled = 60
+  assert_eq(available_end(), 60)
+  s.rolled = 120
+  assert_eq(available_end(), 120)
+  s.span = span
+  s.committed = 0
+  s.rolled = 0
+}
+
+///|
+test "missing focused identity does not expose unrelated hosts" {
+  s.mode = 1
+  s.focus = true
+  s.selected = "pabsent"
+  s.active = blank()
+  s.active.aggregate([
+    {
+      host_a: "C",
+      host_b: "D",
+      proc_a: "",
+      proc_b: "",
+      service_host: "",
+      service_ip: "",
+      service_port: 0,
+      service_side: 0,
+      ab: 1UL,
+      ba: 0UL,
+      active: 1,
+      opened: 0,
+      closed: 0,
+      quality: 5,
+    },
+  ])
+  assert_false(diagram().contains("host:C"))
+  s.active = blank()
+  s.focus = false
+  s.mode = 0
+  s.selected = ""
+}

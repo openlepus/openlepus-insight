@@ -319,6 +319,10 @@ struct State {
   mut min : Int32
   mut mask : String
   mut agent_filter : String
+  mut rolled : Int32
+  mut waiting_snapshot : Bool
+  mut history_end : Int32
+  mut trend_end : Int32
   mut committed : Int32
   mut available : Bool
   mut pressure : Bool
@@ -369,6 +373,10 @@ let s : State = {
   min: 0,
   mask: "",
   agent_filter: "",
+  rolled: 0,
+  waiting_snapshot: false,
+  history_end: 0,
+  trend_end: 0,
   committed: 0,
   available: false,
   pressure: false,
@@ -407,6 +415,20 @@ fn first() -> Int32 {
 ///|
 fn range() -> Bool {
   s.from != s.to
+}
+
+///|
+fn available_end() -> Int32 {
+  if old() {
+    s.rolled.min(s.committed)
+  } else {
+    s.committed
+  }
+}
+
+///|
+fn bucket_end(t : Int32, width : Int32) -> Int32 {
+  (t - 1) / width * width + width
 }
 
 ///|

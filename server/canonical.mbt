@@ -44,10 +44,7 @@ fn endpoint(
       { host: "", ip, port, boot: "", owner: None, cookie: 0UL, instance: 0UL, }
     Some(s) => {
       let life = s.row.life
-      let owner = match (s.row.owner, life) {
-        (None, Some(l)) if l.closed => l.actor
-        _ => s.row.owner
-      }
+      let owner = s.row.owner
       {
         host: s.node,
         ip,

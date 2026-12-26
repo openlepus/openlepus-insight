@@ -164,7 +164,7 @@ fn diagram() -> String {
       if !s.remote && (external(r.a) || external(r.b)) {
         continue
       }
-      if s.focus && chosen is Some(v) && !related(v, r) {
+      if s.focus && !(chosen is Some(v) && related(v, r)) {
         continue
       }
       let detail = process && (opened(r.a) || opened(r.b) || s.focus)
@@ -260,7 +260,7 @@ fn diagram() -> String {
     tool("zoom", 0, "fit", "适应画布")
   let hide = if s.remote { "隐藏外部设备" } else { "显示外部设备" }
   let body = if hosts.is_empty() {
-    "<div class=empty>\{if s.loading{"正在读取历史…"}else if s.now==0{"正在连接 Server…"}else{"该窗口无可见主机"}}</div>"
+    "<div class=empty>\{if s.loading{"正在读取历史…"}else if s.now==0{"正在连接 Server…"}else if s.focus && chosen is None{"所选进程在该窗口无数据"}else{"该窗口无可见主机"}}</div>"
   } else {
     "<svg id='map' viewBox='0 0 \{g.width} \{g.height}' data-w='\{g.width}' data-h='\{g.height}' data-pitch='\{176+32*most}' aria-label='通信拓扑'><g id='viewport'>\{links.to_string()}\{nodes.to_string()}</g></svg>"
   }

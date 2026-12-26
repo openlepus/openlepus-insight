@@ -92,6 +92,7 @@ struct History {
   mut committed : UInt64
   mut bytes : Int64
   mut pressure : Bool
+  mut rolled : UInt64
   mut cleaned : UInt64
   readers : FixedArray[Bool]
   mut waiting : Int32
@@ -109,6 +110,7 @@ fn history() -> History {
     committed: 0UL,
     bytes: 0L,
     pressure: false,
+    rolled: 0UL,
     cleaned: 0UL,
     readers: FixedArray::make(2, false),
     waiting: 0,
@@ -152,9 +154,12 @@ fn History::encode(
   for i, flow in flows {
     let (k, a, z, x, y, q) = classify(flow, w, partial)
     let (svc, ip, port, side) = (k.service, k.ip, k.port, k.side)
-    let key = (a, z)
+    // Ownership may change during the socket lifetime. The tick's relationship
+    // carries the current attribution independently from the origin.
+    let key = ({ ..a, owner: None, }, { ..z, owner: None, })
     let started = self.last + 1UL == w &&
       !self.previous.contains(key) &&
+      !(a.host == z.host && self.previous.contains((key.1, key.0))) &&
       (a.instance != 0UL || z.instance != 0UL)
     if !rels.contains(k) {
       rels[k] = total(rels.length())

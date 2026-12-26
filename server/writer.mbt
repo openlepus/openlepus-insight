@@ -39,6 +39,9 @@ async fn History::connect(self : History, path : String) -> Unit {
     self.pending = 0
     self.cleaned = 0UL
   }
+  self.rolled = @string.parse_uint64(
+    execute(0, command("SELECT through_ts FROM rollup"))[:],
+  )
   self.committed = cutoff
   self.ready = true
 }

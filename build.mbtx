@@ -116,6 +116,16 @@ async fn main {
 }
 
 ///|
+async fn verified(path : String, sha : String) -> Bool {
+  if Cmd("test", ["-f", path]).status() != 0 {
+    return false
+  }
+  let digest = Cmd("sha256sum", [path]).output()
+  digest.check()
+  digest.stdout().has_prefix(sha + " ")
+}
+
+///|
 async fn database() -> Unit {
   let machine = Cmd("uname", ["-m"]).output()
   machine.check()
@@ -134,21 +144,23 @@ async fn database() -> Unit {
   Cmd("mkdir", ["-p", dir]).run()
   let file = "libduckdb-linux-" + arch + ".zip"
   let path = dir + "/" + file
-  if Cmd("test", ["-f", path]).status() != 0 {
-    Cmd("curl", [
+  if !verified(path, sha) {
+    let tmp = Cmd("mktemp", [path + ".part.XXXXXXXX"]).output()
+    tmp.check()
+    let part = tmp.stdout().trim().to_owned()
+    let result = Cmd("curl", [
       "-fLsS",
       "--retry",
       "3",
       "https://github.com/duckdb/duckdb/releases/download/v1.5.6/" + file,
       "-o",
-      path + ".part",
-    ]).run()
-    Cmd("mv", [path + ".part", path]).run()
-  }
-  let digest = Cmd("sha256sum", [path]).output()
-  digest.check()
-  guard digest.stdout().has_prefix(sha + " ") else {
-    fail("DuckDB checksum mismatch")
+      part,
+    ]).status()
+    guard result == 0 && verified(part, sha) else {
+      Cmd("unlink", [part]).run()
+      fail("DuckDB download or checksum failed")
+    }
+    Cmd("mv", [part, path]).run()
   }
   Cmd("unzip", ["-oq", path, "duckdb.h", "libduckdb.so", "-d", dir]).run()
 }

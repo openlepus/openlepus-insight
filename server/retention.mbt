@@ -51,6 +51,7 @@ async fn History::maintain(self : History, path : String, w : UInt64) -> Unit {
     let rss = rss_mib()
     self.pressure = rss >= 460 || self.bytes >= 1879048192L
     ignore(execute(0, command(maintenance(w, prior, self.pressure))))
+    self.rolled = w / 60UL * 60UL
     if self.pressure {
       println(
         "history detail pressure at \{w}, RSS \{rss} MiB, database + WAL \{self.bytes} bytes",

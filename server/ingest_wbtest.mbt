@@ -165,3 +165,42 @@ test "compact and JSON fragments can be retried across formats" {
   assert_eq(frame.agents[0].bytes, compact.length() + 50)
   assert_eq(frame.unique, 294UL)
 }
+
+///|
+test "late retry does not override complete window and missed ticks drain in order" {
+  let store = Store::new(9UL)
+  let (a, b) = fixture()
+  let h = history()
+  assert_eq(store.add(a, 10010UL), 200)
+  assert_eq(store.add(b, 10020UL), 200)
+  ignore(store.settle(11UL, sink=h))
+  assert_eq(h.queue.map(q => q.0), [10UL, 11UL])
+  assert_eq(h.dropped, 0UL)
+  assert_eq(store.add(a, 12001UL), 409)
+  assert_eq(store.add({ ..a, window: 12UL, }, 12020UL), 200)
+  assert_eq(store.settle(12UL).agents[0].status, "recovered")
+  ignore(store.settle(100000UL, sink=h))
+  assert_eq(h.dropped, 99987UL)
+}
+
+///|
+test "lifecycle actor is never substituted for an unknown holder" {
+  let (a, _) = fixture()
+  let r = a.rows[0]
+  let x = {
+    ..r,
+    owner: None,
+    life: Some({
+      instance: 5UL,
+      role: "client",
+      actor: r.owner,
+      closed: true,
+      reset: false,
+      ended_ns: 10UL,
+    }),
+  }
+  let side : Side = { node: "a", row: x, }
+  let ep = endpoint(r.src, Some(side), { "a": a })
+  assert_true(ep.owner is None && process_key(ep, 10UL) == "")
+  assert_true(name(side).contains("actor:"))
+}
