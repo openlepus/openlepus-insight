@@ -2,7 +2,7 @@
 
 ## Current application
 
-On Linux x86_64 or ARM64, use MoonBit Native and Wasm-GC, GCC, Linux UAPI headers, Clang with BPF support, bpftool and the static development archives for libbpf, libelf and zlib. The tested CLI is moon 0.1.20261207 with moonbitlang/async 0.22.11. The first build needs registry access. Both commands below generate _build/probe/trace.skel.h before compiling the Agent. For private toolchains set CPATH, LIBRARY_PATH, BPFTOOL and BPF_FLAGS. Running the Agent needs no compiler or external BPF object.
+On Linux x86_64 or ARM64, use MoonBit Native and Wasm-GC, GCC, Linux UAPI headers, Clang with BPF support, bpftool and the static development archives for libbpf, libelf and zlib. The tested CLI is moon 0.1.20261207 with moonbitlang/async 0.22.11. Install curl, sha256sum, unzip and patchelf. The first build needs registry access and downloads DuckDB 1.5.6 from its upstream GitHub release. The build verifies the architecture-specific archive digest before extraction. Both commands below generate _build/probe/trace.skel.h before compiling the Agent. For private toolchains set CPATH, LIBRARY_PATH, BPFTOOL and BPF_FLAGS. Running the Agent needs no compiler or external BPF object.
 
 ```bash
 moon run build.mbtx -- test
@@ -74,4 +74,4 @@ POST excludes generation. SSE includes the 650 ms wait and parsing. The largest 
 
 ## Independent history storage experiment
 
-See the [MoonBit storage lab](../lab/storage/README.md) for isolated Linux benchmarks, dependency setup and results. The application build does not require either database.
+See the [MoonBit storage lab](../lab/storage/README.md) for isolated Linux benchmarks, dependency setup and results. The Server now bundles DuckDB in dist/lib. Keep this directory beside the Server. The Agent is independent.

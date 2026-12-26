@@ -20,7 +20,7 @@ jobs:
         run: |
           dpkg --add-architecture arm64
           apt-get update
-          apt-get install -y --no-install-recommends build-essential git ca-certificates curl clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
+          apt-get install -y --no-install-recommends build-essential unzip patchelf git ca-certificates curl clang bpftool libbpf-dev libelf-dev zlib1g-dev cpio qemu-system-x86 seabios gcc-aarch64-linux-gnu libc6-dev-arm64-cross libbpf-dev:arm64 libelf-dev:arm64 zlib1g-dev:arm64 qemu-system-arm
           cd /tmp
           apt-get download linux-image-cloud-amd64
           kernel=$(dpkg-deb -f linux-image-cloud-amd64*.deb Depends | cut -d' ' -f1)
