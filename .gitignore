@@ -5,3 +5,7 @@ _build/
 .env
 .env.*
 *.log
+
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp/

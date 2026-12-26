@@ -53,9 +53,15 @@ async fn run() -> Unit {
   defer input.close()
   let view = @http.Server(@socket.Addr::parse(ui), reuse_addr=true)
   defer view.close()
+  let h = history()
+  let path = @env.get_env_var("OPENLEPUS_INSIGHT_DB").unwrap_or(
+    "insight.duckdb",
+  )
+  defer close_db()
   let store = Store::new((@env.now() - 650UL) / 1000UL)
   println("ingest \{ingest} UI http://\{ui}")
   @async.with_task_group(async fn(group) {
+    group.spawn_bg(async fn() { h.writer(path) })
     group.spawn_bg(async fn() {
       input.run_forever(
         async fn(conn, peer) {
@@ -101,7 +107,7 @@ async fn run() -> Unit {
       while true {
         let w = (@env.now() - 650UL) / 1000UL
         if w > store.closed_window {
-          let frame = store.settle(w)
+          let frame = store.settle(w, sink=h)
           store.data = @json.to_json(frame).stringify()
         }
         @async.sleep(15)

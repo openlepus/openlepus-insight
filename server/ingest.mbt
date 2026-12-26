@@ -152,7 +152,7 @@ fn Store::add(
 }
 
 ///|
-fn Store::settle(self : Store, w : UInt64) -> @wire.Frame {
+fn Store::settle(self : Store, w : UInt64, sink? : History) -> @wire.Frame {
   let complete = self.pending.get(w).unwrap_or(Map([]))
   let uploads = self.uploads.get(w).unwrap_or(Map([]))
   let states : Array[@wire.AgentState] = []
@@ -230,6 +230,10 @@ fn Store::settle(self : Store, w : UInt64) -> @wire.Frame {
     }
   }
   self.closed_window = w
-  let frame = merge(w, complete)
+  let flows = []
+  let frame = merge(w, complete, flows~)
+  if sink is Some(h) {
+    h.offer({ ..frame, agents: states, }, flows)
+  }
   { ..frame, agents: states, }
 }

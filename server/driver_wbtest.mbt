@@ -1,5 +1,5 @@
 ///|
-async test "batch keeps unsigned bytes, rollback and shared read lanes" {
+async fn check_driver() -> Unit {
   defer close_db()
   open_db(":memory:")
   ignore(execute(0, command("create table samples(n ubigint, tag varchar)")))
