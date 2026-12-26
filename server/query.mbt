@@ -170,7 +170,7 @@ fn plan(
       "SELECT ts,node,evidence::JSON AS observation FROM conflict_1s WHERE \{time} ORDER BY ts DESC,ordinal"
     "coverage" => "SELECT * FROM agent_1s WHERE \{time} ORDER BY ts,node"
     "flows" =>
-      "SELECT f.* REPLACE(cookie_a::VARCHAR AS cookie_a,cookie_b::VARCHAR AS cookie_b,instance_a::VARCHAR AS instance_a,instance_b::VARCHAR AS instance_b,f.ab::VARCHAR AS ab,f.ba::VARCHAR AS ba),host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side FROM flow_1s f JOIN relationship_1s r USING(ts,rid) WHERE \{time}\{filters} ORDER BY ts DESC,fid"
+      "SELECT f.* REPLACE(cookie_a::VARCHAR AS cookie_a,cookie_b::VARCHAR AS cookie_b,instance_a::VARCHAR AS instance_a,instance_b::VARCHAR AS instance_b,f.ab::VARCHAR AS ab,f.ba::VARCHAR AS ba),host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side FROM retained_flow f JOIN relationship_1s r USING(ts,rid) WHERE \{time}\{filters} ORDER BY ts DESC,fid"
     "relationships" =>
       "SELECT host_a,host_b,proc_a,proc_b,service_host,service_ip,service_port,service_side,sum(ab)::VARCHAR AS ab,sum(ba)::VARCHAR AS ba,arg_max(active,ts) AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality FROM relationship_1s WHERE \{time}\{filters} GROUP BY ALL ORDER BY sum(ab)+sum(ba) DESC,1,2,3,4,5,6,7,8"
     "trends" => {

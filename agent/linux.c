@@ -132,28 +132,4 @@ moonbit_bytes_t directory_entry(DIR *dir) {
 
 int directory_valid(DIR *dir) { return dir != NULL; }
 
-moonbit_bytes_t next_link(DIR *dir) {
-    char target[64];
-    struct dirent *entry;
-    while ((entry = readdir(dir))) {
-        if (entry->d_name[0] == '.') continue;
-        ssize_t n = readlinkat(dirfd(dir), entry->d_name, target, sizeof(target)-1);
-        if (n <= 0 || n == sizeof(target)-1) continue;
-        target[n] = 0;
-        return copy_text(target);
-    }
-    return copy_text("");
-}
-
-moonbit_bytes_t read_record(const char *path) {
-    char line[4096];
-    FILE *fp = fopen(path, "re");
-    if (!fp)
-        return copy_text("");
-    size_t n = fread(line, 1, sizeof(line) - 1, fp);
-    if (ferror(fp) || !feof(fp))
-        n = 0;
-    fclose(fp);
-    line[n] = 0;
-    return copy_text(line);
-}
+int stream_valid(FILE *stream) { return stream != NULL; }

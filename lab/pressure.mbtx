@@ -1,0 +1,110 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/http",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+using @shell {type Cmd}
+
+///|
+async fn namespace_id() -> String {
+  let result = Cmd("readlink", ["/proc/self/ns/mnt"]).output()
+  result.check()
+  result.stdout().trim().to_owned()
+}
+
+///|
+async fn status() -> Map[String, Json] {
+  let (r, body) = @http.get("http://127.0.0.1:29452/api/history/status")
+  guard r.code == 200 else { fail("history status") }
+  println(body.text())
+  @json.from_json(@json.parse(body.text()))
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, dir] && dir.has_prefix("/") else {
+    fail("supply a new absolute directory")
+  }
+  let ns = namespace_id()
+  guard @env.get_env_var("INSIGHT_PARENT_MOUNT") is Some(parent) else {
+    Cmd(
+      "unshare",
+      [
+        "-Urm", "--propagation", "private", "moon", "run", "lab/pressure.mbtx", "--",
+        dir,
+      ],
+      inherit_env=true,
+      env={ "INSIGHT_PARENT_MOUNT": ns },
+    ).run()
+    return
+  }
+  guard ns != parent else { fail("private mount namespace required") }
+  @fs.mkdir(dir)
+  Cmd("mount", ["-t", "tmpfs", "-o", "size=16m", "tmpfs", dir]).run()
+  @async.with_task_group(async fn(g) {
+    let server = @process.spawn(
+      g,
+      "./openlepus-insight-server",
+      ["127.0.0.1:29451", "127.0.0.1:29452"],
+      cwd="dist",
+      extra_env={
+        "OPENLEPUS_INSIGHT_TOKEN": "pressure-loopback-only",
+        "OPENLEPUS_INSIGHT_DB": dir + "/history.duckdb",
+      },
+      cancel_handler=@process.hard_cancel(),
+    )
+    defer server.cancel()
+    @async.sleep(3000)
+    guard server.try_wait() is None else { fail("server startup") }
+    let initial = status()
+    guard initial["available"] == true && initial["committed"] != "0" else {
+      fail("initial commit")
+    }
+    let filler = dir + "/filler"
+    let full = Cmd(
+      "dd",
+      ["if=/dev/zero", "of=" + filler, "bs=4096", "count=4096"],
+      env={ "LC_ALL": "C" },
+      inherit_env=true,
+    ).output()
+    guard full.stderr().contains("No space left on device") else {
+      fail("expected ENOSPC")
+    }
+    @async.sleep(26000)
+    let stalled = status()
+    let (r, _) = @http.get("http://127.0.0.1:29452/snapshot")
+    guard r.code == 200 &&
+      stalled["live"] != initial["live"] &&
+      stalled["dropped"] != "0" &&
+      stalled["available"] == false else {
+      fail("expected bounded history loss with live service")
+    }
+    Cmd("rm", [filler]).run()
+    for _ in 0..<10 {
+      @async.sleep(1000)
+      let s = status()
+      if s["available"] == true &&
+        s["queued_bytes"] == 0 &&
+        s["committed"] != stalled["committed"] {
+        let ts : String = @json.from_json(initial["committed"])
+        let (result, rows) = @http.get(
+          "http://127.0.0.1:29452/api/history/overview?window=" + ts,
+        )
+        guard result.code == 200 && rows.text().contains("\"ts\":" + ts) else {
+          fail("lost pre-failure window")
+        }
+        println("storage recovered")
+        return
+      }
+    }
+    fail("no recovery")
+  })
+}

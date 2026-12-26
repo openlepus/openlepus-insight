@@ -5,6 +5,7 @@ import {
   "moonbitlang/async@0.22.11/process",
   "moonbitlang/async@0.22.11/fs",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
   "moonbitlang/core/json",
 }
 ----
@@ -18,6 +19,10 @@ async fn get(path : String) -> String {
 
 ///|
 async fn main {
+  let runs = @string.parse_int(
+    @env.get_env_var("INSIGHT_ROUNDS").unwrap_or("1")[:],
+  )
+  guard runs > 0 else { fail("positive round count required") }
   guard @env.args() is [_, out] else {
     fail("supply a new absolute output directory")
   }
@@ -28,6 +33,7 @@ async fn main {
     "OPENLEPUS_INSIGHT_DB": out + "/history.duckdb",
   }
   let mut last = ""
+  let mut details = ""
   for phase in 0..<2 {
     @async.with_task_group(async fn(g) {
       let server = @process.spawn(
@@ -45,49 +51,71 @@ async fn main {
       guard server.try_wait() is None else { fail("server failed") }
       println(get("status"))
       if phase == 0 {
-        let client = @process.spawn(g, "./bench", [], extra_env=env, cwd="dist")
-        let times = []
-        let mut peak = 0
-        while client.try_wait() is None {
-          @async.with_task_group(fn(group) {
-            for
-              path in [
-                "rankings?scope=process", "topology", "relationships", "flows", "trends",
-              ] {
-              group.spawn_bg(async fn() {
-                let start = @env.now()
-                ignore(get(path))
-                times.push((@env.now() - start).to_int())
-              })
-            }
-          })
-          let s : Map[String, Json] = @json.from_json(
-            @json.parse(get("status")),
+        for round in 0..<runs {
+          let start = @env.now()
+          last = ""
+          let client = @process.spawn(
+            g,
+            "./bench",
+            [],
+            extra_env=env,
+            cwd="dist",
           )
-          let rss : Int32 = @json.from_json(s["rss_mib"])
-          peak = peak.max(rss)
-          @async.sleep(300)
-        }
-        guard client.wait() == 0 else { fail("load generator") }
-        @async.sleep(800)
-        times.sort()
-        println(
-          "queries=\{times.length()} p95_ms=\{times[times.length()*95/100]} rss_mib=\{peak}",
-        )
-        let summary : Map[String, Json] = @json.from_json(
-          @json.parse(get("overview?range=1m")),
-        )
-        let rows : Array[Map[String, Json]] = @json.from_json(summary["rows"])
-        for row in rows {
-          if row["unique_bytes"] == "12800000" {
-            last = row["ts"].stringify()
+          let times = []
+          let mut peak = 0
+          while client.try_wait() is None {
+            @async.with_task_group(fn(group) {
+              for
+                path in [
+                  "rankings?scope=process", "topology", "relationships", "flows",
+                  "trends",
+                ] {
+                group.spawn_bg(async fn() {
+                  let start = @env.now()
+                  ignore(get(path))
+                  times.push((@env.now() - start).to_int())
+                })
+              }
+            })
+            let s : Map[String, Json] = @json.from_json(
+              @json.parse(get("status")),
+            )
+            let rss : Int32 = @json.from_json(s["rss_mib"])
+            peak = peak.max(rss)
+            @async.sleep(300)
           }
+          guard client.wait() == 0 else { fail("load generator") }
+          @async.sleep(800)
+          times.sort()
+          println(
+            "queries=\{times.length()} p95_ms=\{times[times.length()*95/100]} rss_mib=\{peak}",
+          )
+          let summary : Map[String, Json] = @json.from_json(
+            @json.parse(get("overview?range=1m")),
+          )
+          let rows : Array[Map[String, Json]] = @json.from_json(summary["rows"])
+          for row in rows {
+            if row["unique_bytes"] == "12800000" {
+              last = row["ts"].stringify()
+            }
+          }
+          guard last != "" else { fail("missing committed load") }
+          details = get("flows?window=" + last)
+          guard details.contains("\"cookie_a\"") else { fail("missing detail") }
+          println("round=\{round+1} elapsed_ms=\{@env.now()-start}")
+          let final_status = get("status")
+          println(final_status)
+          let fields : Map[String, Json] = @json.from_json(
+            @json.parse(final_status),
+          )
+          guard fields["dropped"] == "0" else { fail("lost windows") }
         }
-        guard last != "" else { fail("missing committed load") }
-        println(get("status"))
       } else {
         let data = get("overview?window=" + last)
         guard data.contains("12800000") else { fail("missing recovery window") }
+        guard get("flows?window=" + last) == details else {
+          fail("detail changed on restart")
+        }
         println("recovered committed window")
       }
     })

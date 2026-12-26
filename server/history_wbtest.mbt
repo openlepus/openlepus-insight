@@ -4,6 +4,7 @@ async test "durable windows do not double charge replay or lose historical servi
     measure(dir)
   }
   check_driver()
+  check_upgrade()
   defer close_db()
   let h = history()
   h.connect(":memory:")
@@ -33,7 +34,7 @@ async test "durable windows do not double charge replay or lose historical servi
     ),
     "24",
   )
-  assert_eq(execute(1, command("select count(*) from flow_1s")), "1")
+  assert_eq(execute(1, command("select count(*) from retained_flow")), "1")
   assert_eq(execute(2, command("select cutoff from meta")), "10")
   for i in 11..<23 {
     h.offer({ ..f, window: i.to_uint64(), }, flows)
@@ -84,7 +85,7 @@ async test "durable windows do not double charge replay or lose historical servi
     "1",
   )
   ignore(execute(0, command(maintenance(90UL, 0UL, true))))
-  assert_eq(execute(1, command("SELECT count(*) FROM flow_1s")), "0")
+  assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "0")
   assert_eq(
     execute(1, command("SELECT quality & 16 FROM window_1s WHERE ts=10")),
     "16",
@@ -98,9 +99,58 @@ async test "durable windows do not double charge replay or lose historical servi
     "1",
   )
   h.maintain(":memory:", 310UL)
-  assert_eq(execute(1, command("SELECT count(*) FROM flow_1s")), "0")
+  assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "0")
   h.maintain(":memory:", 1860UL)
   assert_eq(execute(1, command("SELECT count(*) FROM relationship_1s")), "0")
   h.maintain(":memory:", 86700UL)
   assert_eq(execute(1, command("SELECT count(*) FROM trend_1m")), "0")
+}
+
+///|
+async fn check_upgrade() -> Unit {
+  defer close_db()
+  let h = history()
+  h.connect(":memory:")
+  ignore(
+    execute(
+      0,
+      command(
+        "DROP VIEW retained_flow; DROP TABLE flow_tick; DROP TABLE socket_origin; INSERT INTO flow_1s VALUES(9,0,0,'a',1,2,3,'b',4,5,6,123,24,1,1,0); UPDATE meta SET cutoff=9",
+      ),
+    ),
+  )
+  ignore(execute(0, command(schema)))
+  let (a, b) = fixture()
+  let flows = []
+  let f = merge(10UL, { "a": a, "b": b }, flows~)
+  let original = flows[0]
+  let other = { ..original, a: { ..original.a, port: 10101, }, }
+  h.persist(10UL, h.encode(f, [original, other]))
+  h.persist(
+    11UL,
+    h.encode({ ..f, window: 11UL, }, [
+      other,
+      { ..original, closed: true, reset: true, },
+    ]),
+  )
+  assert_eq(execute(1, command("SELECT count(*) FROM socket_origin")), "2")
+  assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "5")
+  assert_eq(
+    execute(1, command("SELECT slot FROM flow_tick WHERE ts=11 AND fid=0")),
+    "1",
+  )
+  assert_eq(
+    execute(
+      1,
+      command("SELECT closed+rst FROM retained_flow WHERE ts=11 AND fid=1"),
+    ),
+    "2",
+  )
+  h.persist(12UL, h.encode({ ..f, window: 12UL, }, [original]))
+  assert_eq(
+    execute(1, command("SELECT origin FROM flow_tick WHERE ts=12")),
+    "12",
+  )
+  ignore(execute(0, command(maintenance(70UL, 0UL, true))))
+  assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "3")
 }

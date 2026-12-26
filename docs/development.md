@@ -76,4 +76,10 @@ POST excludes generation. SSE includes the 650 ms wait and parsing. The largest 
 
 See the [MoonBit storage lab](../lab/storage/README.md) for isolated Linux benchmarks, dependency setup and results. The Server now bundles DuckDB in dist/lib. Keep this directory beside the Server. The Agent is independent.
 
-For embedded storage, concurrent HTTP reads and forced restart checks, see [Server history verification](../lab/history.md).
+For embedded storage, repeated concurrent HTTP reads, isolated disk exhaustion and forced restart checks, see [Server history verification](../lab/history.md).
+
+## Source inventory
+
+Run `moon run lab/sources.mbtx` at the root to count tracked physical lines including blanks and comments. Pass a revision with `-- db5ec38` to reproduce the M3 baseline. The application includes kernel probes, headers and browser assets. Tests, lab fixtures, examples, benchmarks and MBTX scripts are counted separately. Generated output and dependencies are outside the tracked source set.
+
+The [network fixture](../lab/verify/main.mbt) coordinates namespaces, test processes, barriers and the traffic schedule in MoonBit. Its [native helpers](../lab/verify/fixture.c) implement fork, socket operations, clock waits and namespace primitives. The fixture uses an in-memory history database. The Agent controls ring ownership in MoonBit and joins the native polling thread before releasing the ring. The callback stays on the native side.
