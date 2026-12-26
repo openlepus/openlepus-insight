@@ -79,6 +79,7 @@ async fn build() -> Unit {
       name
     }
     Cmd("cp", [
+      "--remove-destination",
       "_build/native/release/build/\{name}/\{name}.exe",
       "dist/" + dest,
     ]).run()
@@ -105,7 +106,9 @@ async fn main {
       }
     ["lab"] => {
       build()
-      Cmd("cc", ["-Wall", "-O2", "lab/verify.c", "-o", "dist/verify"]).run()
+      Cmd("cp", [
+        "_build/native/release/build/lab/verify/verify.exe", "dist/verify",
+      ]).run()
       Cmd("unshare", ["-Ur", "./verify"], cwd="dist").run()
     }
     _ => fail("usage: moon run build.mbtx -- build|test|lab")

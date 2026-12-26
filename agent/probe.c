@@ -67,18 +67,21 @@ static void *drain(void *arg) {
     return NULL;
 }
 
-int insight_start(void) {
-    ring = ring_buffer__new(bpf_map__fd(probe->maps.events), enqueue, NULL, NULL);
-    if (!ring) return -errno;
+struct bpf_map *insight_events(void) { return probe->maps.events; }
+ring_buffer_sample_fn insight_callback(void) { return enqueue; }
+int insight_start(struct ring_buffer *events) {
+    ring = events;
+    stopped = poll_error = head = tail = overflow = 0;
     int rc = pthread_create(&worker, NULL, drain, NULL);
     running = !rc;
     return -rc;
 }
 
-void insight_stop(void) {
+void insight_join(void) {
     stopped = 1;
     if (running) pthread_join(worker, NULL);
-    if (ring) ring_buffer__free(ring);
+}
+void insight_destroy(void) {
     trace_bpf__destroy(probe);
     running = 0;
     probe = NULL;

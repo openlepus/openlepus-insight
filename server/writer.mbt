@@ -24,7 +24,17 @@ async fn History::connect(self : History, path : String) -> Unit {
   open_db(path)
   ignore(execute(0, command(schema)))
   let value = execute(0, command("SELECT cutoff FROM meta"))
-  self.committed = @string.parse_uint64(value[:])
+  self.previous.clear()
+  self.last = 0UL
+  let cutoff = @string.parse_uint64(value[:])
+  if cutoff < self.committed {
+    // A restored or replaced database can lack origins used by pending ticks.
+    self.dropped += self.queue.length().to_uint64()
+    self.queue.clear()
+    self.pending = 0
+    self.cleaned = 0UL
+  }
+  self.committed = cutoff
   self.ready = true
 }
 
@@ -33,7 +43,7 @@ async fn History::persist(self : History, w : UInt64, data : Bytes) -> Unit {
   if w <= self.committed {
     return
   }
-  ignore(execute(0, data))
+  transaction(data, "UPDATE meta SET cutoff=\{w}; COMMIT")
   self.committed = w
 }
 

@@ -87,7 +87,7 @@ type SocketKey = (Endpoint, Endpoint)
 struct History {
   queue : Array[(UInt64, Bytes)]
   mut pending : Int32
-  mut previous : Map[SocketKey, Bool]
+  mut previous : Map[SocketKey, (UInt64, Int32)]
   mut last : UInt64
   mut committed : UInt64
   mut bytes : Int64
@@ -125,11 +125,11 @@ fn History::encode(
 ) -> Bytes {
   let w = f.window
   let b = Buffer()
-  ctext(b, "BEGIN")
-  ctext(b, "flow_1s")
+  ctext(b, "flow_tick")
+  let origins = Buffer()
   let rels : Map[LinkKey, Total] = Map([])
   let metrics : Map[(String, String, String), Total] = Map([])
-  let live : Map[SocketKey, Bool] = Map([])
+  let live : Map[SocketKey, (UInt64, Int32)] = Map([])
   let global = total(0)
   let mut healthy = 0
   for state in f.agents {
@@ -184,9 +184,6 @@ fn History::encode(
     let started = self.last + 1UL == w &&
       !self.previous.contains(key) &&
       (a.instance != 0UL || z.instance != 0UL)
-    if !flow.closed {
-      live[key] = true
-    }
     let q = partial |
       (if flow.status == "single" {
         1
@@ -248,22 +245,45 @@ fn History::encode(
     count(b, t.id)
 
     count(b, i)
-    for e in [a, z] {
-      field(b, e.ip)
-      count(b, e.port)
-      number(b, e.cookie)
-      number(b, e.instance)
+    // Only reference durable origins. Dropping queued writes cannot orphan a tick.
+    let (origin, slot) = match self.previous.get(key) {
+      Some((ts, id)) if ts <= self.committed &&
+        w >= ts &&
+        w - ts < 60UL - (id % 20).to_uint64() => (ts, id)
+      _ => {
+        number(origins, w)
+        count(origins, i)
+        for e in [a, z] {
+          field(origins, e.ip)
+          count(origins, e.port)
+          number(origins, e.cookie)
+          number(origins, e.instance)
+        }
+        origins.write_byte(4)
+        (w, i)
+      }
     }
+    if !flow.closed {
+      live[key] = (origin, slot)
+    }
+    number(b, origin)
+    count(b, slot)
     number(b, x)
     number(b, y)
-    count(b, q)
-    count(b, if flow.closed { 1 } else { 0 })
-    count(b, if flow.reset { 1 } else { 0 })
+    count(
+      b,
+      q | (if flow.closed { 16 } else { 0 }) | (if flow.reset { 32 } else { 0 }),
+    )
     b.write_byte(4)
   }
   self.previous = live
   self.last = w
   b.write_byte(0)
+  if origins.length() > 0 {
+    ctext(b, "socket_origin")
+    b.write_bytesview(origins.to_bytes())
+    b.write_byte(0)
+  }
   if !f.ambiguous.is_empty() {
     ctext(b, "conflict_1s")
     for i, side in f.ambiguous {
@@ -329,7 +349,5 @@ fn History::encode(
   }
   counts(b, global)
   b.write_byte(0)
-  ctext(b, "")
-  ctext(b, "UPDATE meta SET cutoff=\{w}; COMMIT")
   b.to_bytes()
 }

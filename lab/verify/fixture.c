@@ -130,80 +130,30 @@ int app_event(void) {
   char ch;
   return read(app, &ch, 1) == 1 ? ch : -1;
 }
-#include <assert.h>
 #include <time.h>
-static void syncpoint() {
+void syncpoint(void) {
   char c;
-  assert(write(channel, "x", 1) == 1);
-  assert(read(channel, &c, 1) == 1);
+  if (write(channel, "x", 1) != 1) abort();
+  if (read(channel, &c, 1) != 1) abort();
 }
-static int run(char *cmd, char *a, char *b, char *c) {
+int launch_cmd(char *cmd, char *a, char *b, char *c) {
   int p = fork();
-  assert(p >= 0);
+  if (p < 0) abort();
   if (!p) {
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    execlp(cmd, cmd, a, b, c, NULL);
+    execlp(cmd, cmd, a, b, *c ? c : NULL, NULL);
     perror(cmd);
     _exit(99);
   }
   return p;
 }
-int main() {
-  setenv("OPENLEPUS_INSIGHT_TOKEN", "isolated-demo-only", 1);
-  int peer = split_agents();
-  assert(peer >= 0);
-  int side = !peer;
-  assert(!isolate());
-  syncpoint();
-  if (peer)
-    assert(!link_peer(peer));
-  syncpoint();
-  assert(!config_net(side));
-  assert(!ip((char *[]){"ip", "link", "set", "lo", "up", NULL}));
-  syncpoint();
-  int server = 0, sse = 0;
-  if (peer) {
-    server = run("./openlepus-insight-server", "192.0.2.1:19401", "127.0.0.1:19402", NULL);
-    usleep(300000);
-    sse = run("curl", "-NsS", "http://127.0.0.1:19402/events", NULL);
-  }
-  syncpoint();
-  setenv("OPENLEPUS_INSIGHT_FORMAT", side ? "json" : "compact", 1);
-  int agent = run("./openlepus-insight-agent", side ? "B" : "A", "http://192.0.2.1:19401",
-                  side ? "192.0.2.1" : "192.0.2.2");
-  if (peer)
-    syncpoint();
-  int worker_pid = launch_app(side);
-  assert(worker_pid > 0);
-  if (side) {
-    assert(app_event() == 'L');
-    syncpoint();
-  }
-  assert(app_event() == 'R');
-  syncpoint();
-  struct timespec t;
-  clock_gettime(CLOCK_REALTIME, &t);
-  t.tv_sec += 2;
-  t.tv_nsec = 250000000;
-  for (int i = 0; i < 12; i++) {
-    clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &t, NULL);
-    t.tv_sec++;
-    syncpoint();
-    assert(!signal_app('T'));
-    assert(app_event() == 'D');
-  }
-  sleep(2);
-  syncpoint();
-  kill(agent, SIGTERM);
-  reap_child(agent);
-  signal_app('Q');
-  assert(!reap_child(worker_pid));
-  if (peer) {
-    assert(!reap_child(peer));
-    sleep(2);
-    kill(sse, SIGTERM);
-    reap_child(sse);
-    kill(server, SIGTERM);
-    reap_child(server);
-  }
+int loopback_up(void) {
+  return ip((char *[]){"ip", "link", "set", "lo", "up", NULL});
+}
+void wait_until(uint64_t ms) {
+  struct timespec t = {ms / 1000, (ms % 1000) * 1000000};
+  while (clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &t, NULL) == EINTR) {}
+}
+int fixture_env(char *key, char *value, int overwrite) {
+  return setenv(key, value, overwrite);
 }

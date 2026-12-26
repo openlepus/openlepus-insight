@@ -34,8 +34,7 @@ static int init(char *path) {
     return 0;
 }
 
-// The trusted MoonBit encoder sends a NUL-terminated SQL statement, then
-// zero or more table names and tagged appender cells, then the commit SQL.
+// The Appender lane receives a sequence of tables and tagged native cells.
 static char *string_arg(unsigned char **p, unsigned char *end) {
     char *s = (char *)*p;
     unsigned char *stop = memchr(*p, 0, end - *p);
@@ -76,31 +75,28 @@ static int execute(Job *job) {
     if (job->lane == 3) return init(sql);
     duckdb_connection c = conn[job->lane];
     if (!c) return -1;
-    if (p < job->end) {
-        if (duckdb_query(c, sql, NULL)) goto rollback;
-        for (;;) {
+    if (!*sql) {
+        while (p < job->end) {
             char *table = string_arg(&p, job->end);
-            if (!table) goto rollback;
-            if (!*table) break;
-            if (append(c, table, &p, job->end)) goto rollback;
+            if (!table || !*table || append(c, table, &p, job->end)) return -1;
         }
-        sql = string_arg(&p, job->end);
-        if (!sql) goto rollback;
+        return 0;
     }
+    if (p != job->end) return -1;
     duckdb_result result;
     int err = duckdb_query(c, sql, &result);
     if (err) fprintf(stderr, "history: %.240s\n", duckdb_result_error(&result));
     if (!err && duckdb_row_count(&result)) {
         char *s = duckdb_value_varchar(&result, 0, 0);
-        if (s && strlen(s) <= 8388608) job->answer = strdup(s);
+        if (s && strlen(s) <= 8388608) {
+            job->answer = strdup(s);
+            if (!job->answer) err = 1;
+        }
         else if (s) err = 1;
         duckdb_free(s);
     }
     duckdb_destroy_result(&result);
-    if (!err) return 0;
-rollback:
-    duckdb_query(c, "ROLLBACK", NULL);
-    return -1;
+    return err;
 }
 
 static void *worker(void *arg) {
@@ -111,6 +107,7 @@ static void *worker(void *arg) {
 }
 
 int64_t history_start(int lane, moonbit_bytes_t input) {
+    if (lane < 0 || lane > 3) return 0;
     size_t n = Moonbit_array_length(input);
     Job *job = calloc(1, sizeof(Job) + n);
     if (!job) return 0;

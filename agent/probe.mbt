@@ -5,10 +5,35 @@ extern "C" fn probe_open() -> Int32 = "insight_open"
 extern "C" fn probe_skeleton() -> @libbpf.Skeleton = "insight_skel"
 
 ///|
-extern "C" fn probe_start() -> Int32 = "insight_start"
+#borrow(events)
+extern "C" fn probe_start(events : @libbpf.Ring) -> Int32 = "insight_start"
 
 ///|
-extern "C" fn probe_stop() -> Unit = "insight_stop"
+extern "C" fn join_reader() -> Unit = "insight_join"
+
+///|
+extern "C" fn destroy_probe() -> Unit = "insight_destroy"
+
+///|
+extern "C" fn event_map() -> @libbpf.BpfMap = "insight_events"
+
+///|
+extern "C" fn callback() -> FuncRef[
+  (@libbpf.Data, @libbpf.Data, UInt64) -> Int32,
+] = "insight_callback"
+
+///|
+let subscription : Ref[@libbpf.Ring?] = Ref(None)
+
+///|
+fn probe_stop() -> Unit {
+  if subscription.val is Some(ring) {
+    join_reader()
+    @libbpf.free(ring)
+    subscription.val = None
+  }
+  destroy_probe()
+}
 
 ///|
 extern "C" fn probe_lost() -> UInt64 = "insight_lost"
@@ -85,7 +110,14 @@ fn start_probe() -> String {
     probe_stop()
     return "map/verifier/load rc=\{loaded}"
   }
-  let reader = probe_start()
+  let ring = @libbpf.subscribe(event_map(), callback())
+  let err = @libbpf.ring_error(ring)
+  if err != 0L {
+    destroy_probe()
+    return "ring rc=\{err}"
+  }
+  subscription.val = Some(ring)
+  let reader = probe_start(ring)
   if reader != 0 {
     probe_stop()
     return "ring reader rc=\{reader}"

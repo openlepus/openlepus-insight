@@ -79,3 +79,14 @@ fn field(b : Buffer, s : String) -> Unit {
   b.write_byte(2)
   ctext(b, s.replace_all(old="\u{0}", new="�"))
 }
+
+///|
+/// Only the writer owns lane zero. The worker has no commit or rollback policy.
+async fn transaction(tables : Bytes, commit : String) -> Unit {
+  ignore(execute(0, command("BEGIN")))
+  errdefer @async.protect_from_cancel(async fn() {
+    ignore(execute(0, command("ROLLBACK")) catch { _ => "" })
+  })
+  ignore(execute(0, b"\x00" + tables))
+  ignore(execute(0, command(commit)))
+}

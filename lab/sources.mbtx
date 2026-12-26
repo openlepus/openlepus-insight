@@ -1,0 +1,56 @@
+----
+import {
+  "moonbitlang/async@0.22.11/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Count physical lines of tracked sources, including comments and blank lines.
+async fn main {
+  let revision = match @env.args() {
+    [_] => []
+    [_, rev] if !rev.has_prefix("-") => [rev]
+    _ => fail("optional git revision")
+  }
+  let result = @shell.Cmd(
+    "git",
+    [
+      "grep", "-c", "^", ..revision, "--", "*.mbt", "*.mbtx", "*.c", "*.h", "*.js",
+      "*.css",
+    ],
+  ).output()
+  result.check()
+  let app = [0, 0, 0]
+  let lab = [0, 0, 0]
+  let total = [0, 0, 0]
+  for row in result.stdout().trim().split("\n") {
+    let parts = row.split(":").collect()
+    let file = parts[parts.length() - 2]
+    let n = @string.parse_int(parts.last().unwrap())
+    let group = if file.has_prefix("lab/") ||
+      file.has_prefix("bench/") ||
+      file.has_prefix("example/") ||
+      file.has_suffix("_test.mbt") ||
+      file.has_suffix("_wbtest.mbt") ||
+      file.has_suffix(".mbtx") {
+      lab
+    } else {
+      app
+    }
+    let i = if file.has_suffix(".mbt") || file.has_suffix(".mbtx") {
+      0
+    } else if file.has_suffix(".c") || file.has_suffix(".h") {
+      1
+    } else {
+      2
+    }
+    group[i] += n
+    total[i] += n
+  }
+  println("scope MoonBit C+headers JS+CSS")
+  println("application \{app[0]} \{app[1]} \{app[2]}")
+  println("labs/tests/tools \{lab[0]} \{lab[1]} \{lab[2]}")
+  println("total \{total[0]} \{total[1]} \{total[2]}")
+}
