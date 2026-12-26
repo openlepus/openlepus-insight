@@ -35,16 +35,6 @@ async fn History::persist(self : History, w : UInt64, data : Bytes) -> Unit {
   }
   ignore(execute(0, data))
   self.committed = w
-  if w % 60UL == 0UL {
-    ignore(
-      execute(
-        0,
-        command(
-          "DELETE FROM flow_1s WHERE ts<=\{w}::BIGINT-300;DELETE FROM window_1s WHERE ts<=\{w}::BIGINT-1800;DELETE FROM metric_1s WHERE ts<=\{w}::BIGINT-1800;DELETE FROM agent_1s WHERE ts<=\{w}::BIGINT-1800;DELETE FROM relationship_1s WHERE ts<=\{w}::BIGINT-1800",
-        ),
-      ),
-    )
-  }
 }
 
 ///|
@@ -65,6 +55,7 @@ async fn History::writer(self : History, path : String) -> Unit {
         continue
       }
       self.persist(w, data)
+      self.maintain(path, w)
       self.pending -= data.length()
       ignore(self.queue.remove(0))
     } catch {

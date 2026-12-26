@@ -37,4 +37,32 @@ async test "durable windows do not double charge replay or lose historical servi
   }
   assert_eq(h.queue.length(), 10)
   assert_eq(h.dropped, 2UL)
+  assert_true(rss_mib() > 0)
+  let silent = merge(50UL, {})
+  h.persist(50UL, h.encode(silent, []))
+  h.maintain(":memory:", 60UL)
+  assert_eq(
+    execute(1, command("SELECT observed FROM trend_1m WHERE kind='global'")),
+    "1",
+  )
+  ignore(execute(0, command(maintenance(90UL, 0UL, true))))
+  assert_eq(execute(1, command("SELECT count(*) FROM flow_1s")), "0")
+  assert_eq(
+    execute(1, command("SELECT quality & 16 FROM window_1s WHERE ts=10")),
+    "16",
+  )
+  assert_eq(
+    execute(1, command("SELECT peak_total FROM trend_1m WHERE kind='global'")),
+    "147",
+  )
+  assert_eq(
+    execute(1, command("SELECT count(*) FROM trend_1m WHERE kind='global'")),
+    "1",
+  )
+  h.maintain(":memory:", 310UL)
+  assert_eq(execute(1, command("SELECT count(*) FROM flow_1s")), "0")
+  h.maintain(":memory:", 1860UL)
+  assert_eq(execute(1, command("SELECT count(*) FROM relationship_1s")), "0")
+  h.maintain(":memory:", 86700UL)
+  assert_eq(execute(1, command("SELECT count(*) FROM trend_1m")), "0")
 }
