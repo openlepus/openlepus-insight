@@ -1,4 +1,36 @@
 ///|
+/// Both wire formats carry the same JSON listener arrays. Reserve the rest
+/// of the HTTP body for the first 2048 rows, report and framing.
+fn limit_inventory(b : @wire.Batch, budget~ : Int32 = 1048576) -> @wire.Batch {
+  guard b.report is Some(meta) && b.services is Some(ports) else { return b }
+  let mut used = 0
+  let mut n = 0
+  for i, port in ports {
+    if i >= b.listens.length() {
+      break
+    }
+    let entry = @json.to_json((port, b.listens[i])).stringify()
+    used += @utf8.encode(entry).length()
+    if used > budget {
+      break
+    }
+    n += 1
+  }
+  if n == ports.length() && n == b.listens.length() {
+    return b
+  }
+  {
+    ..b,
+    services: Some(ports[:n].to_owned()),
+    listens: b.listens[:n].to_owned(),
+    report: Some({
+      ..meta,
+      omitted: meta.omitted + ports.length().max(b.listens.length()) - n,
+    }),
+  }
+}
+
+///|
 /// Build independent retry units. Listener inventory travels once in part zero.
 fn fragments(b : @wire.Batch, size~ : Int32 = 2048) -> Array[@wire.Batch] {
   guard b.report is Some(meta) else { return [b] }
@@ -66,7 +98,7 @@ async fn upload(
   compact : Bool,
   profile : Bool,
 ) -> Bool {
-  let parts = fragments(b)
+  let parts = fragments(limit_inventory(b))
   let mut ok = true
   let mut next = 0
   let mut cost = 0UL

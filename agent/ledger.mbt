@@ -20,6 +20,7 @@ struct Event {
 struct Mark {
   socket : Socket
   birth : UInt64
+  sampled_from : UInt64
   seen : UInt64
   actor : @wire.Owner?
   role : String
@@ -27,9 +28,11 @@ struct Mark {
 
 ///|
 struct Ledger {
+  pending : Map[(String, String), Event]
   marks : Map[UInt64, Mark]
   closed : Map[(UInt64, String, String), UInt64]
   mut floor : UInt64
+  mut previous_cutoff : UInt64
   mut cutoff : UInt64
   mut gaps : Int32
   mut late : Int32
@@ -38,9 +41,11 @@ struct Ledger {
 ///|
 fn Ledger::new(now : UInt64) -> Ledger {
   {
+    pending: Map([]),
     marks: Map([]),
     closed: Map([]),
     floor: now,
+    previous_cutoff: now,
     cutoff: now,
     gaps: 0,
     late: 0,
@@ -85,7 +90,7 @@ fn Ledger::finish(self : Ledger, e : Event) -> @wire.Row? {
     Some(m) => {
       guard endpoints(m.socket) == (e.src, e.dst) &&
         (m.birth == 0UL || e.birth == m.birth) &&
-        e.ended >= m.seen else {
+        e.ended >= m.sampled_from else {
         self.gaps += 1
         return None
       }
@@ -140,19 +145,36 @@ fn Ledger::reconcile(
   events : Array[Event],
   now : UInt64,
   loss : Bool,
+  scan_start? : UInt64,
 ) -> Array[@wire.Row] {
   self.gaps = 0
   self.late = 0
   let rows = []
-  let starts : Map[(String, String), Event] = Map([])
+  // A dump may miss sockets established while other families or procfs are scanned.
+  let starts = self.pending
+  let lower = scan_start.unwrap_or(now).max(self.cutoff).min(now)
   let dead : Map[UInt64, Bool] = Map([])
   if loss {
     self.floor = self.cutoff
+    starts.clear()
   }
   for e in events {
     let key = (e.src, e.dst)
     if !e.terminal {
-      starts[key] = e
+      if loss ||
+        e.birth <= self.previous_cutoff ||
+        self.closed.contains((e.birth, e.src, e.dst)) {
+        continue
+      }
+      if starts.get(key) is Some(old) {
+        if old.birth < e.birth {
+          starts[key] = e
+        }
+      } else if starts.length() < 65536 {
+        starts[key] = e
+      } else {
+        self.gaps += 1
+      }
       continue
     }
     if starts.get(key) is Some(s) && s.birth == e.birth {
@@ -191,10 +213,21 @@ fn Ledger::reconcile(
     }
     let key = endpoints(r)
     let prior = self.marks.get(r.id)
-    let start = if loss { None } else { starts.get(key) }
+    let start = match starts.get(key) {
+      Some(e) if e.birth > self.floor && (e.cookie == 0UL || e.cookie == r.id) =>
+        Some(e)
+      _ => None
+    }
+    // A still-visible old socket must not consume the next lifetime's
+    // cookie-less event. A duplicate start for this instance is harmless.
+    if prior is None ||
+      (prior is Some(p) && start is Some(e) && p.birth == e.birth) {
+      starts.remove(key)
+    }
     let mut m : Mark = {
       socket: r,
       birth: 0UL,
+      sampled_from: lower,
       seen: now,
       actor: None,
       role: "unknown",
@@ -211,9 +244,8 @@ fn Ledger::reconcile(
         old.local_ip == r.local_ip &&
         old.tx <= r.tx &&
         old.rx <= r.rx &&
-        p.seen == self.cutoff &&
-        start is None {
-        m = { ..p, socket: r, seen: now, }
+        p.seen == self.cutoff {
+        m = { ..p, socket: r, sampled_from: lower, seen: now, }
         tx = old.tx
         rx = old.rx
         if old.owners is [a] && r.owners is [b] && a == b {
@@ -266,6 +298,14 @@ fn Ledger::reconcile(
       },
     })
   }
+  // Only carry an unmatched start into the immediately following scan.
+  for key in starts.keys().to_array() {
+    if starts[key].birth <= self.cutoff {
+      starts.remove(key)
+      self.gaps += 1
+    }
+  }
+  self.previous_cutoff = self.cutoff
   self.cutoff = now
   rows
 }

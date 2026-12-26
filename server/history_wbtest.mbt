@@ -4,6 +4,7 @@ async test "durable windows do not double charge replay or lose historical servi
     measure(dir)
   }
   check_driver()
+  check_holder_and_cutoff()
   check_gap()
   check_upgrade()
   defer close_db()
@@ -85,7 +86,9 @@ async test "durable windows do not double charge replay or lose historical servi
   assert_true(h.read("conflicts?window=41", 41UL).1.contains("observation"))
   let silent = merge(50UL, {})
   h.persist(50UL, h.encode(silent, []))
+  assert_eq(h.rolled, 0UL)
   h.maintain(":memory:", 60UL)
+  assert_eq(h.rolled, 60UL)
   for
     path in [
       "bounds", "overview", "coverage", "flows", "relationships?service_port=80",
@@ -147,6 +150,32 @@ async test "durable windows do not double charge replay or lose historical servi
     execute(1, command("SELECT count(*) FROM trend_1m WHERE kind='global'")),
     "1",
   )
+  for pressure in [true, false] {
+    h.pressure = pressure
+    assert_eq(h.read("flows?window=10", 90UL), (410, "{\"error\":\"expired\"}"))
+    assert_eq(
+      h.read("conflicts?start=10&end=50&offset=1", 90UL),
+      (410, "{\"error\":\"partial\"}"),
+    )
+    assert_eq(
+      h.read("flows?window=50", 90UL),
+      (200, "{\"end\":\"50\",\"rows\":[]}"),
+    )
+  }
+  ignore(
+    execute(
+      0,
+      command(
+        "INSERT INTO metric_1s VALUES (51,'host','A','',0,0,100,0,0,0),(52,'host','A','',0,0,1,0,0,0),(52,'host','B','',0,0,5,0,0,0),(51,'host','C','',0,0,200,0,0,0)",
+      ),
+    ),
+  )
+  let rank = "hosts?start=51&end=52&sort=active&limit=1&offset="
+  for i, key in ["B", "A", "C"] {
+    let (code, data) = h.read(rank + i.to_string(), 60UL)
+    assert_eq(code, 200)
+    assert_true(data.contains("\"entity\":\"\{key}\""))
+  }
   h.maintain(":memory:", 310UL)
   assert_eq(execute(1, command("SELECT count(*) FROM retained_flow")), "0")
   h.maintain(":memory:", 1860UL)
@@ -241,4 +270,40 @@ async fn check_gap() -> Unit {
   }
   assert_true(h.read("health?window=20", 21UL).1.contains("offline"))
   assert_true(h.read("health?window=21", 21UL).1.contains("recovered"))
+}
+
+///|
+async fn check_holder_and_cutoff() -> Unit {
+  let h = history()
+  defer close_db()
+  h.connect(":memory:")
+  let (a, b) = fixture()
+  let flows = []
+  let f = merge(10UL, { "a": a, "b": b }, flows~)
+  let v = flows[0]
+  for i in 0..<3 {
+    let w = 10UL + i.to_uint64()
+    let owner : @wire.Owner? = if i == 2 {
+      None
+    } else {
+      Some({ name: "app", pid: i + 1, start: 3UL, })
+    }
+    let flow = { ..v, a: { ..v.a, instance: 8UL, owner, }, closed: i == 2, }
+    h.persist(w, h.encode({ ..f, window: w, }, [flow]))
+  }
+  assert_eq(
+    execute(
+      1,
+      command(
+        "SELECT sum(opened)*10+sum(closed) FROM metric_1s WHERE kind='global'",
+      ),
+    ),
+    "1",
+  )
+  h.committed = 121UL
+  h.rolled = 60UL
+  assert_eq(h.read("inventory?step=60s&end=120", 121UL).0, 400)
+  assert_true(h.read("series?step=60s", 121UL).1.contains("\"end\":\"60\""))
+  ignore(execute(0, command("UPDATE meta SET cutoff=310")))
+  assert_eq(h.read("flows?window=10", 309UL).0, 410)
 }

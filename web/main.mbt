@@ -55,8 +55,10 @@ fn pin(a : Int32, b : Int32) -> Unit {
   if s.to > s.end || first() < s.end - s.span + 1 {
     s.end = s.to.max(s.now - s.span + 1)
   }
-  if s.to > s.committed {
+  if s.to > available_end() {
     request("status", "status", 1)
+  } else if s.history_end < s.to {
+    backfill()
   }
   snapshot()
 }
@@ -145,8 +147,10 @@ fn event(a : String, i : Int32, j : Int32) -> Unit {
       pin(t, t)
     }
     "time" => {
-      let t = i / bucket() * bucket()
-      if t > s.now - (if old() { 86400 } else { 1800 }) && t <= s.now {
+      let t = bucket_end(i, bucket())
+      if old() && t > s.now {
+        s.error = "所选分钟尚未结束"
+      } else if t > s.now - (if old() { 86400 } else { 1800 }) && t <= s.now {
         s.end = if old() { s.now / 60 * 60 } else { s.now.min(t + s.span / 2) }
         pin(t, t)
       } else {
@@ -161,7 +165,7 @@ fn event(a : String, i : Int32, j : Int32) -> Unit {
         s.end = s.now.min(i + 150)
         backfill()
       }
-      let t = if old() { (i + 59) / 60 * 60 } else { i }
+      let t = bucket_end(i, bucket())
       pin(t, t)
     }
     "raw" => s.raw = !s.raw

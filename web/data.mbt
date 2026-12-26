@@ -69,7 +69,8 @@ fn sample(r : Record) -> Sample {
 
 ///|
 fn backfill() -> Unit {
-  if s.committed <= 0 || !s.available {
+  let end = available_end()
+  if end <= 0 || !s.available {
     return
   }
   let path = if old() {
@@ -77,7 +78,8 @@ fn backfill() -> Unit {
   } else {
     "overview?range=30m"
   }
-  request("history", path + "&end=\{s.committed}&limit=1800", 1)
+  s.history_end = end
+  request("history", path + "&end=\{end}&limit=1800", 1)
 }
 
 ///|
@@ -91,7 +93,8 @@ fn load_selected() -> Unit {
   s.points.clear()
   s.series_error = ""
   guard selected() is Some(v) && s.available else { return }
-  let end = s.committed.min(s.to)
+  let end = available_end().min(s.to)
+  s.trend_end = end
   let scope = match v.kind {
     0 => "series?scope=host&host=" + encode(v.a)
     1 => "series?scope=process&process_id=" + encode(v.p)
@@ -172,6 +175,7 @@ fn load_flows() -> Unit {
 
 ///|
 fn snapshot() -> Unit {
+  s.waiting_snapshot = false
   for k in ["relations", "health", "inventory", "trend", "flows"] {
     request(k, "", 0)
   }
@@ -193,7 +197,8 @@ fn snapshot() -> Unit {
     s.error = "历史存储不可用"
     return
   }
-  if s.to > s.committed {
+  if s.to > available_end() {
+    s.waiting_snapshot = true
     s.error = "等待提交"
     return
   }
@@ -221,6 +226,29 @@ fn status_error(code : Int32) -> String {
 }
 
 ///|
+/// Successful reads replace only the requested committed interval. A newer
+/// stream sample may already exist when the HTTP response arrives.
+fn reconcile_series(
+  m : Map[Int32, Sample],
+  rows : Array[Record],
+  now : Int32,
+  end : Int32,
+  width : Int32,
+) -> Unit {
+  for ts in m.keys().to_array() {
+    if ts <= now - width || (ts > end - width && ts <= end) {
+      m.remove(ts)
+    }
+  }
+  for r in rows {
+    let ts = num(r, "ts")
+    if ts > now - width && ts <= end {
+      m[ts] = sample(r)
+    }
+  }
+}
+
+///|
 fn apply_data(k : String, body : String, code : Int32) -> Unit raise {
   if k == "offline" {
     if s.now == 0 {
@@ -239,12 +267,26 @@ fn apply_data(k : String, body : String, code : Int32) -> Unit raise {
     return
   }
   if code != 200 && code != 206 {
-    let msg = status_error(code)
+    let msg = if code == 410 {
+      if body.contains("partial") {
+        "部分明细已过期，请缩短查询时段"
+      } else {
+        "明细已过期"
+      }
+    } else {
+      status_error(code)
+    }
     match k {
       "trend" => s.series_error = msg
       "flows" => s.flow_error = msg
       "status" => s.available = false
-      "history" => s.error = "趋势" + msg
+      "history" => {
+        s.history_end = 0
+        s.refill = true
+        if !s.waiting_snapshot {
+          s.error = "趋势" + msg
+        }
+      }
       "health" => s.error = "采集状态" + msg
       _ => {
         s.loading = false
@@ -266,7 +308,7 @@ fn apply_data(k : String, body : String, code : Int32) -> Unit raise {
       }
       let refresh = s.refill ||
         t % 10 == 0 ||
-        s.error == "等待提交" ||
+        s.waiting_snapshot ||
         s.flow_error == "等待提交"
       s.connected = true
       s.now = t
@@ -361,21 +403,27 @@ fn apply_data(k : String, body : String, code : Int32) -> Unit raise {
       let r : Record = @json.from_json(parsed)
       let before = s.available
       s.available = r.get("available") == Some(true)
+      let prev = available_end()
+      let dropped = s.dropped
       s.committed = num(r, "committed")
+      s.rolled = num(r, "rolled")
       s.dropped = str(r, "dropped")
       s.pressure = r.get("pressure") == Some(true)
       if s.available {
         if s.refill ||
+          dropped != s.dropped ||
+          (old() && prev != available_end()) ||
+          (!s.live && s.history_end < s.to && available_end() >= s.to) ||
           !before ||
           s.pressure ||
           (s.live && (s.timeline.length() < s.span.min(120) || s.now % 60 == 0)) {
           backfill()
-          if s.live && (s.refill || !before) {
+          if s.live && (s.refill || !before || dropped != s.dropped) {
             load_selected()
           }
           s.refill = false
         }
-        if !s.live && (s.error == "等待提交" || !before) {
+        if !s.live && (s.waiting_snapshot || !before) {
           snapshot()
         } else if s.flow_error == "等待提交" {
           load_flows()
@@ -416,17 +464,25 @@ fn apply_data(k : String, body : String, code : Int32) -> Unit raise {
             s.error = ""
           }
           let m = if k == "history" { series() } else { s.points }
-          for ts in m.keys().to_array() {
-            if ts <= s.now - (if old() { 86400 } else { 1800 }) {
-              m.remove(ts)
-            }
+          let end = if k == "history" { s.history_end } else { s.trend_end }
+          let width = if old() {
+            86400
+          } else if k == "history" {
+            1800
+          } else {
+            300
           }
-          for r in rows {
-            let ts = num(r, "ts")
-            if ts > s.now - (if old() { 86400 } else { 1800 }) {
-              m[ts] = sample(r)
-            }
-          }
+          reconcile_series(
+            m,
+            rows,
+            if k == "trend" {
+              end
+            } else {
+              s.now
+            },
+            end,
+            width,
+          )
         }
         _ => ()
       }

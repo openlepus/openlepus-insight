@@ -155,6 +155,24 @@ fn Store::add(
 
 ///|
 fn Store::settle(self : Store, w : UInt64, sink? : History) -> @wire.Frame {
+  // At most three windows can be in flight. Never iterate over a clock jump.
+  if w > self.closed_window + 1UL {
+    let keys = self.uploads.keys().to_array()
+    keys.sort()
+    for t in keys {
+      if t < w {
+        ignore(self.settle_one(t, sink?))
+      }
+    }
+  }
+  self.settle_one(w, sink?)
+}
+
+///|
+fn Store::settle_one(self : Store, w : UInt64, sink? : History) -> @wire.Frame {
+  if sink is Some(h) && w > self.closed_window + 1UL {
+    h.dropped += w - self.closed_window - 1UL
+  }
   let complete = self.pending.get(w).unwrap_or(Map([]))
   let uploads = self.uploads.get(w).unwrap_or(Map([]))
   let states : Array[@wire.AgentState] = []
@@ -171,8 +189,6 @@ fn Store::settle(self : Store, w : UInt64, sink? : History) -> @wire.Frame {
     }
     let status = if !received {
       "incomplete"
-    } else if self.rejected.contains(node) {
-      "late"
     } else if a.meta is Some(m) &&
       (
         m.omitted > 0 ||

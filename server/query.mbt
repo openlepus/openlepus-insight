@@ -54,6 +54,7 @@ fn plan(
   path : String,
   now : UInt64,
   committed : UInt64,
+  rolled : UInt64,
 ) -> (UInt64, String) raise {
   let (route, p) = params(path)
   fn arg(k : String, d : String) -> String {
@@ -88,10 +89,11 @@ fn plan(
     _ => fail("range")
   }
   let cap = if minutes { 86400UL } else if detail { 300UL } else { 1800UL }
+  let cutoff = if minutes { committed.min(rolled) } else { committed }
   let end = @string.parse_uint64(
-    arg("window", arg("end", committed.to_string()))[:],
+    arg("window", arg("end", cutoff.to_string()))[:],
   )
-  guard end <= committed && end <= now && span <= cap else { fail("time") }
+  guard end <= cutoff && end <= now && span <= cap else { fail("time") }
   let aligned = if minutes { end / 60UL * 60UL } else { end }
   let lower = now - now.min(cap)
   let begin = if p.get("start") is Some(t) {
@@ -236,7 +238,7 @@ fn plan(
     "total" => "sum(tx)+sum(rx)"
     "tx" => "sum(tx)"
     "rx" => "sum(rx)"
-    "active" => "max(active)"
+    "active" => "active"
     _ => fail("sort")
   }
   let flow_order = (match arg("sort", "") {
@@ -287,13 +289,19 @@ fn plan(
       "SELECT * REPLACE(tx::VARCHAR AS tx,rx::VARCHAR AS rx\{extra}) \{source} ORDER BY ts,entity,peer"
     }
     "rankings" | "hosts" | "processes" | "services" | "topology" =>
-      "SELECT entity,peer,sum(tx)::VARCHAR AS tx,sum(rx)::VARCHAR AS rx,arg_max(active,ts) AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality \{source} GROUP BY entity,peer ORDER BY \{sort} DESC,entity,peer"
+      "SELECT entity,peer,sum(tx)::VARCHAR AS tx,sum(rx)::VARCHAR AS rx,\{last} AS active,sum(opened) AS opened,sum(closed) AS closed,bit_or(quality) AS quality \{source} GROUP BY entity,peer ORDER BY \{sort} DESC,entity,peer"
     _ => fail("route")
   }
-  (
-    aligned,
-    "SELECT coalesce(to_json(list(t))::VARCHAR,'[]') FROM (\{sql} LIMIT \{limit} OFFSET \{offset}) t",
-  )
+  let page = "SELECT coalesce(to_json(list(t))::VARCHAR,'[]') FROM (\{sql} LIMIT \{limit} OFFSET \{offset}) t"
+  // Read the pressure markers in the same DuckDB snapshot as the page.
+  // Never silently return an incomplete ranking or a misleading empty page.
+  let query = if detail {
+    let floor = "(SELECT cutoff::BIGINT-300 FROM meta)"
+    "SELECT CASE WHEN \{aligned}<=\{floor} OR bool_and((quality&16)>0) THEN 'expired' WHEN \{begin.max(lower)}<\{floor} OR bool_or((quality&16)>0) THEN 'partial' ELSE (\{page}) END FROM window_1s WHERE \{time}"
+  } else {
+    page
+  }
+  (aligned, query)
 }
 
 ///|
@@ -306,6 +314,7 @@ async fn History::read(
     let rss = rss_mib()
     let status : Json = {
       "live": @json.to_json(now),
+      "rolled": @json.to_json(self.rolled),
       "committed": @json.to_json(self.committed),
       "available": @json.to_json(self.ready),
       "dropped": @json.to_json(self.dropped),
@@ -326,7 +335,7 @@ async fn History::read(
   if !self.ready {
     return (503, "{}")
   }
-  let (end, sql) = plan(path, now, self.committed) catch {
+  let (end, sql) = plan(path, now, self.committed, self.rolled) catch {
     _ => return (400, "{}")
   }
   self.waiting += 1
@@ -361,5 +370,8 @@ async fn History::read(
     _ => return (503, "{}")
   }
   guard data is Some(rows) else { return (504, "{}") }
+  if rows == "expired" || rows == "partial" {
+    return (410, "{\"error\":\"\{rows}\"}")
+  }
   (200, "{\"end\":\"\{end}\",\"rows\":\{rows}}")
 }

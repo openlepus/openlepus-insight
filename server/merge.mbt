@@ -14,7 +14,8 @@ fn name(s : Side) -> String {
     Some(o) => "\{o.name} #\{o.pid}"
     None =>
       match s.row.life {
-        Some(l) if l.actor is Some(o) => "\{o.name} #\{o.pid} (\{l.role})"
+        Some(l) if l.actor is Some(o) =>
+          "? (actor: \{o.name} #\{o.pid}, \{l.role})"
         _ => "?"
       }
   }

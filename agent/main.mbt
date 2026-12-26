@@ -41,11 +41,20 @@ async fn run() -> Unit {
   defer (if hybrid { probe_stop() })
   let mut fallback = reason
   println("agent \{node} hybrid=\{hybrid} \{reason}")
-  let mut ledger = Ledger::new(mono_ns())
+  let initial = mono_ns()
+  let mut ledger = Ledger::new(initial)
   let mut prev = scan(peer, profile)
   if hybrid {
     let cutoff = mono_ns()
-    ignore(ledger.reconcile(prev, drain(peer, cutoff), cutoff, false))
+    ignore(
+      ledger.reconcile(
+        prev,
+        drain(peer, cutoff),
+        cutoff,
+        false,
+        scan_start=initial,
+      ),
+    )
   }
   let mut last = @env.now() / 1000UL
   let mut lost = 0UL
@@ -64,6 +73,7 @@ async fn run() -> Unit {
       hybrid = false
       missed += 1
     }
+    let scan_start = mono_ns()
     let after = scan(peer, profile) catch {
       e => {
         println("scan failed \{e}")
@@ -88,6 +98,7 @@ async fn run() -> Unit {
         events,
         cutoff,
         drops != lost || failures != failed,
+        scan_start~,
       )
     } else {
       base.rows
@@ -112,7 +123,7 @@ async fn run() -> Unit {
       if r.life is Some(l) && l.closed {
         closed += 1
       }
-      if r.owner is None && !(r.life is Some(l) && l.actor is Some(_)) {
+      if r.owner is None {
         unknown += 1
       }
     }
